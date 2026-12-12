@@ -15,6 +15,21 @@ namespace DeliveryLife
         public Text emptyText;
         public List<VehicleConfig> vehicleConfigs = new List<VehicleConfig>();
 
+        public override void OnShow()
+        {
+            base.OnShow();
+            GameBootstrap b = Bootstrap;
+            if (b != null && b.cameraRig != null) b.cameraRig.SetGarageOrbit(null);
+            if (b != null && b.audioManager != null) b.audioManager.SetMusicState("garage");
+        }
+
+        public override void OnHide()
+        {
+            GameBootstrap b = Bootstrap;
+            if (b != null && b.cameraRig != null) b.cameraRig.SetMenuShowcase(null);
+            if (b != null && b.audioManager != null) b.audioManager.SetMusicState("menu");
+        }
+
         public override void Refresh()
         {
             SaveData data = Data;

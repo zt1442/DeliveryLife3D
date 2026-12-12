@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -21,7 +22,19 @@ namespace DeliveryLife
         [Tooltip("Informational; UIManager.IsModalScreen(id) is authoritative.")]
         public bool isModal;
 
+        [Header("Polish (builder sets; may be empty)")]
+        [Tooltip("Card that slides/scales in on show. Null = fade only (HUD).")]
+        public RectTransform panelRoot;
+        [Tooltip("Authored elements that stagger in after the panel.")]
+        public List<RectTransform> entranceItems = new List<RectTransform>();
+
         public bool IsVisible { get; private set; }
+
+        private Coroutine _transition;
+        private bool _animating;
+        private Vector2 _panelHome;
+        private bool _panelHomeCached;
+        private readonly List<Vector2> _itemHomes = new List<Vector2>();
 
         protected virtual void Awake()
         {
@@ -40,9 +53,13 @@ namespace DeliveryLife
                 IsVisible = true;
                 ApplyGroup(interactable);
                 OnShow();
+                PlayEntrance();
             }
             else
             {
+                if (_transition != null) { StopCoroutine(_transition); _transition = null; }
+                _animating = false;
+                RestoreEntranceTransforms();
                 if (IsVisible) OnHide();
                 IsVisible = false;
                 ApplyGroup(false);
@@ -59,7 +76,7 @@ namespace DeliveryLife
         private void ApplyGroup(bool interactable)
         {
             if (group == null) return;
-            group.alpha = IsVisible ? 1f : 0f;
+            if (!_animating) group.alpha = IsVisible ? 1f : 0f;
             group.interactable = IsVisible && interactable;
             group.blocksRaycasts = IsVisible && interactable;
         }
@@ -69,6 +86,100 @@ namespace DeliveryLife
 
         /// <summary>Re-read services and update dynamic fields.</summary>
         public virtual void Refresh() { }
+
+        // ------------------------------------------------------ transitions
+
+        /// <summary>Fade + slide + scale entrance with staggered items.
+        /// Instant under reduced motion. Safe to call when already visible
+        /// (replays from home transforms).</summary>
+        public void PlayEntrance()
+        {
+            if (!IsVisible || !gameObject.activeInHierarchy) return;
+            CacheEntranceHomes();
+            if (_transition != null) StopCoroutine(_transition);
+            if (UiMotion.ReducedMotion)
+            {
+                _animating = false;
+                RestoreEntranceTransforms();
+                if (group != null) group.alpha = 1f;
+                return;
+            }
+            _transition = StartCoroutine(EntranceRoutine());
+        }
+
+        private void CacheEntranceHomes()
+        {
+            if (panelRoot != null && !_panelHomeCached)
+            {
+                _panelHome = panelRoot.anchoredPosition;
+                _panelHomeCached = true;
+            }
+            if (entranceItems != null && _itemHomes.Count != entranceItems.Count)
+            {
+                _itemHomes.Clear();
+                for (int i = 0; i < entranceItems.Count; i++)
+                    _itemHomes.Add(entranceItems[i] != null
+                        ? entranceItems[i].anchoredPosition : Vector2.zero);
+            }
+        }
+
+        private void RestoreEntranceTransforms()
+        {
+            if (panelRoot != null && _panelHomeCached)
+            {
+                panelRoot.anchoredPosition = _panelHome;
+                panelRoot.localScale = Vector3.one;
+            }
+            if (entranceItems == null) return;
+            for (int i = 0; i < entranceItems.Count && i < _itemHomes.Count; i++)
+            {
+                if (entranceItems[i] == null) continue;
+                entranceItems[i].anchoredPosition = _itemHomes[i];
+                entranceItems[i].localScale = Vector3.one;
+            }
+        }
+
+        private IEnumerator EntranceRoutine()
+        {
+            _animating = true;
+            const float duration = 0.34f;
+            const float stagger = 0.045f;
+            int itemCount = entranceItems != null ? entranceItems.Count : 0;
+            float total = duration + stagger * Mathf.Max(0, itemCount - 1);
+            float slide = isModal ? 44f : 72f;
+            float startScale = isModal ? 0.92f : 0.97f;
+            if (group != null) group.alpha = 0f;
+            float elapsed = 0f;
+            while (elapsed < total)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                float t = UiMotion.EaseOutCubic(elapsed / duration);
+                if (group != null) group.alpha = t;
+                if (panelRoot != null && _panelHomeCached)
+                {
+                    panelRoot.anchoredPosition =
+                        _panelHome + new Vector2(0f, -slide * (1f - t));
+                    float sc = Mathf.Lerp(startScale, 1f, UiMotion.EaseOutBack(elapsed / duration));
+                    panelRoot.localScale = new Vector3(sc, sc, 1f);
+                }
+                for (int i = 0; i < itemCount && i < _itemHomes.Count; i++)
+                {
+                    RectTransform item = entranceItems[i];
+                    if (item == null) continue;
+                    float local = (elapsed - stagger * i) / duration;
+                    float e = UiMotion.EaseOutCubic(local);
+                    item.anchoredPosition =
+                        _itemHomes[i] + new Vector2(0f, -52f * (1f - e));
+                    float isc = Mathf.Lerp(0.94f, 1f, UiMotion.EaseOutBack(local));
+                    item.localScale = new Vector3(isc, isc, 1f);
+                }
+                yield return null;
+            }
+            RestoreEntranceTransforms();
+            if (group != null) group.alpha = 1f;
+            _animating = false;
+            _transition = null;
+        }
 
         // ------------------------------------------------------ services
 

@@ -140,6 +140,7 @@ namespace DeliveryLife
         private IEnumerator SplashFlow()
         {
             Show(ScreenId.Splash);
+            if (cameraRig != null) cameraRig.SetMenuShowcase(null);
             if (audioManager != null) audioManager.SetMusicState("menu");
             yield return new WaitForSecondsRealtime(splashSeconds);
 
@@ -332,7 +333,7 @@ namespace DeliveryLife
             SetPaused(false);
             if (traffic != null) traffic.StartTraffic();
             if (audioManager != null) audioManager.SetMusicState("explore");
-            if (cameraRig != null) cameraRig.SnapToTarget();
+            if (cameraRig != null) { cameraRig.SetFollowMode(); cameraRig.SnapToTarget(); }
             if (gps != null) gps.RefreshNow();
             Show(ScreenId.Hud);
         }
@@ -341,6 +342,7 @@ namespace DeliveryLife
         {
             SetPaused(false);
             if (audioManager != null) audioManager.SetMusicState("menu");
+            if (cameraRig != null) cameraRig.SetMenuShowcase(null);
             Show(ScreenId.MainMenu);
         }
 
@@ -415,7 +417,7 @@ namespace DeliveryLife
         {
             if (courier != null) courier.Play("Pickup");
             if (audioManager != null) audioManager.Play("Pickup");
-            if (vfx != null) vfx.Play("pickupRing", PlayerPosition());
+            if (vfx != null) vfx.PlayPickup(PlayerPosition());
             if (gps != null) gps.RefreshNow();
         }
 
@@ -428,11 +430,7 @@ namespace DeliveryLife
                 audioManager.Play("Cash");
                 audioManager.SetMusicState("explore");
             }
-            if (vfx != null)
-            {
-                vfx.Play("confetti", PlayerPosition() + Vector3.up * 1.5f);
-                vfx.Play("coins", PlayerPosition() + Vector3.up * 1f);
-            }
+            if (vfx != null) vfx.PlayDelivery(PlayerPosition());
             if (gps != null) gps.RefreshNow();
         }
 
@@ -450,7 +448,7 @@ namespace DeliveryLife
         {
             if (audioManager != null) audioManager.Play("Violation");
             if (cameraRig != null) cameraRig.Shake(0.35f);
-            if (vfx != null) vfx.Play("warning", PlayerPosition() + Vector3.up * 2f);
+            if (vfx != null) vfx.PlayViolation(PlayerPosition(), record.type, record.fine);
             Vibrate();
         }
 

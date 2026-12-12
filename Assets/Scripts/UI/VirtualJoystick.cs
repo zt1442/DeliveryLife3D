@@ -26,6 +26,7 @@ namespace DeliveryLife
 
         private Vector2 _handleHome;
         private bool _dragging;
+        private bool _returning;
 
         private void Awake()
         {
@@ -50,6 +51,9 @@ namespace DeliveryLife
         public void OnPointerDown(PointerEventData eventData)
         {
             _dragging = true;
+            _returning = false;
+            if (handle != null && !UiMotion.ReducedMotion)
+                handle.localScale = Vector3.one * 1.1f;
             UpdateStick(eventData);
         }
 
@@ -88,8 +92,27 @@ namespace DeliveryLife
         {
             _dragging = false;
             Value = Vector2.zero;
-            if (handle != null) handle.anchoredPosition = _handleHome;
+            if (handle != null)
+            {
+                handle.localScale = Vector3.one;
+                if (UiMotion.ReducedMotion || !gameObject.activeInHierarchy)
+                    handle.anchoredPosition = _handleHome;
+                else
+                    _returning = true; // spring back in Update
+            }
             WriteInput();
+        }
+
+        private void Update()
+        {
+            if (!_returning || handle == null) return;
+            handle.anchoredPosition = Vector2.Lerp(handle.anchoredPosition,
+                _handleHome, 1f - Mathf.Exp(-16f * Time.unscaledDeltaTime));
+            if ((handle.anchoredPosition - _handleHome).sqrMagnitude < 1f)
+            {
+                handle.anchoredPosition = _handleHome;
+                _returning = false;
+            }
         }
 
         private void WriteInput()

@@ -16,10 +16,20 @@ namespace DeliveryLife
         public Text reputationText;
         public Text playButtonText;
 
+        [Header("Polish (builder sets)")]
+        public Text versionText;
+        [Tooltip("Authored backdrop (gradient+skyline). Live-city camera work " +
+                 "can disable this root when the city is framed behind the menu.")]
+        public GameObject backdropRoot;
+        [Tooltip("Framed showcase area for courier/vehicle; camera work can " +
+                 "align the 3D courier to this rect.")]
+        public RectTransform courierShowcaseRoot;
+
         public override void Refresh()
         {
             SaveData data = Data;
             SetText(titleText, "Delivery Life 3D");
+            SetText(versionText, "v" + Application.version);
             if (data == null)
             {
                 SetText(playerNameText, "Courier");

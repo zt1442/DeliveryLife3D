@@ -3,49 +3,95 @@ using UnityEngine;
 namespace DeliveryLife
 {
     /// <summary>
-    /// Elevated follow camera. Orbits around the target with right-mouse drag,
-    /// zooms with the mouse wheel / two-finger pinch, gently auto-aligns behind
-    /// the vehicle while driving, recenters on demand (C key via InputReader),
-    /// and supports trauma-based shake (disabled by reduced motion).
-    /// Position uses SmoothDamp; rotation slerps toward the look target.
+    /// Elevated third-person follow camera (polished vertical slice).
+    /// Framing defaults (asserted by QAHarness): offset (0, 6.4, -8.6) =
+    /// distance 10.7 m, pitch 36.6 deg, height 6.4 m, FOV 52. The old
+    /// (0, 14, -13) / 19.1 m / 47 deg / FOV 55 framing made courier+bike
+    /// tiny and near top-down in Screenshots/gameplay.jpg; the new defaults
+    /// make the courier ~1.9x larger in frame while keeping road, signals
+    /// and the GPS ribbon visible. Legacy serialized values are migrated
+    /// in Awake so the authored scene picks this up without a rebuild.
+    /// Critically-damped SmoothDamp follow, heading follow with look-ahead
+    /// into turns, subtle speed FOV/distance, sphere-cast collision
+    /// pull-in (fast in, slow release), orbit/zoom/recenter, trauma shake
+    /// (off under reduced motion), menu-showcase + garage orbit modes.
     /// </summary>
     public class CameraRig : MonoBehaviour
     {
+        public enum CameraMode { Follow, MenuShowcase, GarageOrbit }
+
         [Header("Builder-wired references")]
         public Transform target;
         public VehicleController vehicle;
         public SaveService save;
 
-        [Header("Framing")]
-        public Vector3 offset = new Vector3(0f, 14f, -13f);
-        public Vector3 lookOffset = new Vector3(0f, 1.2f, 0f);
-        public float positionSmoothTime = 0.18f;
-        public float rotationSmooth = 8f;
+        [Header("Framing (dist 10.7m, pitch 36.6deg, height 6.4m)")]
+        public Vector3 offset = new Vector3(0f, 6.4f, -8.6f);
+        public Vector3 lookOffset = new Vector3(0f, 1.15f, 0f);
+        public float positionSmoothTime = 0.14f;
+        public float rotationSmooth = 9f;
+        public float baseFieldOfView = 52f;
 
         [Header("Orbit / zoom")]
         public float orbitSensitivity = 0.35f;
-        public float minPitch = 25f;
-        public float maxPitch = 72f;
-        public float minDistance = 10f;
-        public float maxDistance = 28f;
+        public float minPitch = 22f;
+        public float maxPitch = 62f;
+        public float minDistance = 6.5f;
+        public float maxDistance = 20f;
         public float zoomSpeed = 2.5f;
         public bool followHeading = true;
-        public float headingFollowRate = 1.2f;
+        public float headingFollowRate = 1.6f;
         public float manualOrbitHoldSeconds = 3f;
+
+        [Header("Speed feel (subtle)")]
+        public float speedFovBoost = 6f;
+        public float speedDistanceBoost = 1.6f;
+        public float speedPitchDrop = 3f;
+        public float lookAheadMeters = 3.2f;
+        public float turnYawLeadDegrees = 11f;
+
+        [Header("Collision avoidance")]
+        public bool collisionAvoidance = true;
+        public float collisionRadius = 0.35f;
+        public float collisionMinDistance = 2.2f;
+        public LayerMask collisionMask = ~0;
+
+        [Header("Showcase / garage orbit")]
+        public float showcaseRadius = 9f;
+        public float showcaseHeight = 3.4f;
+        public float showcaseOrbitDegreesPerSecond = 6f;
+        public float garageRadius = 6.5f;
+        public float garageHeight = 2.3f;
+        public float garageOrbitDegreesPerSecond = 10f;
+        public float showcaseFieldOfView = 46f;
 
         [Header("Accessibility")]
         public bool reducedMotion;
 
+        [SerializeField] private Transform menuFocus;
+        [SerializeField] private Transform garageFocus;
+
         public float Yaw { get { return _yaw; } }
         public float Pitch { get { return _pitch; } }
         public float Distance { get { return _distance; } }
+        public CameraMode Mode { get { return _mode; } }
+        public bool IsShowcase { get { return _mode != CameraMode.Follow; } }
+        public float EffectiveDistance { get { return _effectiveDistance; } }
+        public float CurrentFieldOfView
+        {
+            get { return _camera != null ? _camera.fieldOfView : baseFieldOfView; }
+        }
+        public bool IsReducedMotionActive { get { return IsReducedMotion(); } }
 
-        private float _yaw;
-        private float _pitch;
-        private float _distance;
-        private float _defaultPitch;
-        private float _defaultDistance;
-        private Vector3 _velocity;
+        private Camera _camera;
+        private CameraMode _mode = CameraMode.Follow;
+        private Transform _showcaseFocus;
+        private float _showcaseYaw;
+        private float _yaw, _pitch, _distance, _defaultPitch, _defaultDistance;
+        private float _effectiveDistance;
+        private float _collisionDistance = -1f;
+        private Vector3 _velocity, _lookVelocity, _smoothedLookPoint;
+        private bool _lookInitialized;
         private float _trauma;
         private float _timeSinceManualOrbit = 999f;
         private float _lastPinchDistance = -1f;
@@ -53,38 +99,119 @@ namespace DeliveryLife
 
         private void Awake()
         {
-            _distance = Mathf.Max(1f, offset.magnitude);
-            _pitch = Mathf.Asin(Mathf.Clamp(offset.y / _distance, -1f, 1f)) * Mathf.Rad2Deg;
-            _yaw = Mathf.Atan2(-offset.x, -offset.z) * Mathf.Rad2Deg;
+            MigrateLegacyFraming();
+            _camera = GetComponent<Camera>();
+            if (collisionMask.value == ~0) collisionMask = ~(1 << 5 | 1 << 8); // not UI/minimap
+            float mag = Mathf.Max(0.01f, offset.magnitude);
+            _distance = Mathf.Clamp(mag, minDistance, maxDistance);
+            _pitch = Mathf.Clamp(Mathf.Asin(Mathf.Clamp(offset.y / mag, -1f, 1f)) * Mathf.Rad2Deg,
+                minPitch, maxPitch);
+            _yaw = target != null ? target.eulerAngles.y
+                : Mathf.Atan2(-offset.x, -offset.z) * Mathf.Rad2Deg;
             _defaultPitch = _pitch;
             _defaultDistance = _distance;
+            _effectiveDistance = _distance;
             _initialized = true;
             SnapToTarget();
         }
 
-        /// <summary>Immediately places the camera at the desired pose.</summary>
-        public void SnapToTarget()
+        /// <summary>Replace exactly the pre-polish serialized values; respect others.</summary>
+        private void MigrateLegacyFraming()
         {
-            if (target == null) return;
-            transform.position = DesiredPosition();
-            transform.LookAt(target.position + lookOffset);
-            _velocity = Vector3.zero;
+            if ((offset - new Vector3(0f, 14f, -13f)).sqrMagnitude < 0.001f)
+                offset = new Vector3(0f, 6.4f, -8.6f);
+            if (minDistance >= 10f) minDistance = 6.5f;
+            if (maxDistance >= 28f) maxDistance = 20f;
+            if (maxPitch >= 72f) maxPitch = 62f;
+            if (Mathf.Approximately(positionSmoothTime, 0.18f)) positionSmoothTime = 0.14f;
         }
 
-        /// <summary>Smoothly swings behind the target and restores default framing.</summary>
+        // ------------------------------------------------------------- modes
+        public void SetFollowMode()
+        {
+            _mode = CameraMode.Follow;
+            _showcaseFocus = null;
+            Recenter();
+            SnapToTarget();
+        }
+
+        /// <summary>Slow menu-backdrop orbit. Null focus = menuFocus/target.</summary>
+        public void SetMenuShowcase(Transform focus)
+        {
+            _mode = CameraMode.MenuShowcase;
+            _showcaseFocus = focus != null ? focus : (menuFocus != null ? menuFocus : target);
+            _showcaseYaw = transform.eulerAngles.y;
+        }
+        public void SetMenuShowcase() { SetMenuShowcase(null); }
+
+        /// <summary>Tighter showroom orbit for garage / vehicle shop.</summary>
+        public void SetGarageOrbit(Transform focus)
+        {
+            _mode = CameraMode.GarageOrbit;
+            _showcaseFocus = focus != null ? focus : (garageFocus != null ? garageFocus : target);
+            _showcaseYaw = transform.eulerAngles.y;
+        }
+        public void SetGarageOrbit() { SetGarageOrbit(null); }
+
+        public void SetMode(CameraMode mode, Transform focus)
+        {
+            if (mode == CameraMode.MenuShowcase) SetMenuShowcase(focus);
+            else if (mode == CameraMode.GarageOrbit) SetGarageOrbit(focus);
+            else SetFollowMode();
+        }
+
+        // ------------------------------------------------------------ public
+        public void SnapToTarget()
+        {
+            if (_mode != CameraMode.Follow) { UpdateShowcase(0f, true); return; }
+            if (target == null) return;
+            transform.position = DesiredPosition(_distance, _pitch);
+            _smoothedLookPoint = target.position + lookOffset;
+            _lookInitialized = true;
+            transform.LookAt(_smoothedLookPoint);
+            _velocity = Vector3.zero;
+            _lookVelocity = Vector3.zero;
+            ApplyFieldOfView(0f, true);
+        }
+
         public void Recenter()
         {
             if (target != null) _yaw = target.eulerAngles.y;
             _pitch = _defaultPitch;
             _distance = _defaultDistance;
-            _timeSinceManualOrbit = manualOrbitHoldSeconds; // allow heading follow again
+            _timeSinceManualOrbit = manualOrbitHoldSeconds;
         }
 
-        /// <summary>Adds shake trauma (0..1). Ignored under reduced motion.</summary>
+        /// <summary>Trauma shake 0..1. Ignored under reduced motion.</summary>
         public void Shake(float amount)
         {
             if (IsReducedMotion()) return;
             _trauma = Mathf.Clamp01(_trauma + Mathf.Clamp01(amount));
+        }
+
+        /// <summary>Pure framing spec check for QAHarness.</summary>
+        public bool IsFramingWithinSpec(out string detail)
+        {
+            float dist = offset.magnitude;
+            float pitch = Mathf.Asin(Mathf.Clamp(offset.y / Mathf.Max(0.01f, dist), -1f, 1f))
+                * Mathf.Rad2Deg;
+            bool ok = dist >= 8.5f && dist <= 12.5f && pitch >= 30f && pitch <= 45f
+                && offset.y >= 4.5f && offset.y <= 8f
+                && baseFieldOfView >= 45f && baseFieldOfView <= 58f
+                && minDistance <= dist && maxDistance >= dist;
+            detail = "distance=" + dist.ToString("0.0") + "m pitch=" + pitch.ToString("0.0")
+                + "deg height=" + offset.y.ToString("0.0") + "m fov=" + baseFieldOfView;
+            return ok;
+        }
+
+        /// <summary>Desired follow position for a target pose (tests/tools).</summary>
+        public Vector3 ComputeDesiredPosition(Vector3 targetPosition, float yawDegrees)
+        {
+            float dist = offset.magnitude;
+            float pitch = Mathf.Asin(Mathf.Clamp(offset.y / Mathf.Max(0.01f, dist), -1f, 1f))
+                * Mathf.Rad2Deg;
+            return targetPosition + Quaternion.Euler(pitch, yawDegrees, 0f)
+                * new Vector3(0f, 0f, -dist);
         }
 
         private bool IsReducedMotion()
@@ -94,90 +221,162 @@ namespace DeliveryLife
             return svc != null && svc.Data != null && svc.Data.reducedMotion;
         }
 
-        private Vector3 DesiredPosition()
+        private Vector3 DesiredPosition(float distance, float pitch)
         {
-            Quaternion orbit = Quaternion.Euler(_pitch, _yaw, 0f);
-            return target.position + orbit * new Vector3(0f, 0f, -_distance);
+            return target.position + Quaternion.Euler(pitch, _yaw, 0f)
+                * new Vector3(0f, 0f, -distance);
         }
 
         private void LateUpdate()
         {
-            if (!_initialized || target == null) return;
+            if (!_initialized) return;
             float dt = Time.unscaledDeltaTime;
+            if (_mode != CameraMode.Follow) { UpdateShowcase(dt, false); return; }
+            if (target == null) return;
             _timeSinceManualOrbit += dt;
-
             HandleOrbitInput(dt);
             HandleZoomInput();
 
-            // Gentle heading follow while driving, unless the player recently
-            // orbited manually.
-            if (followHeading && _timeSinceManualOrbit > manualOrbitHoldSeconds)
+            float speedNorm = vehicle != null && vehicle.HasVehicle ? vehicle.SpeedNormalized : 0f;
+            bool reduced = IsReducedMotion();
+            float steer = vehicle != null ? vehicle.steerInput : 0f;
+
+            if (followHeading && _timeSinceManualOrbit > manualOrbitHoldSeconds
+                && (vehicle == null || vehicle.SpeedMs > 1.5f))
             {
-                bool moving = vehicle == null || vehicle.SpeedMs > 2f;
-                if (moving)
-                {
-                    float targetYaw = target.eulerAngles.y;
-                    _yaw = Mathf.LerpAngle(_yaw, targetYaw,
-                        1f - Mathf.Exp(-headingFollowRate * dt));
-                }
+                float lead = reduced ? 0f : steer * speedNorm * turnYawLeadDegrees;
+                float rate = headingFollowRate * (reduced ? 0.7f : 1f);
+                _yaw = Mathf.LerpAngle(_yaw, target.eulerAngles.y + lead,
+                    1f - Mathf.Exp(-rate * dt));
             }
 
-            Vector3 desired = DesiredPosition();
-            transform.position = Vector3.SmoothDamp(
-                transform.position, desired, ref _velocity, positionSmoothTime,
-                Mathf.Infinity, dt);
+            float wantedDistance = _distance + (reduced ? 0f : speedNorm * speedDistanceBoost);
+            float wantedPitch = Mathf.Clamp(
+                _pitch - (reduced ? 0f : speedNorm * speedPitchDrop), minPitch, maxPitch);
+            Vector3 lookAnchor = target.position + lookOffset;
+            float clear = CollisionClearDistance(lookAnchor, wantedDistance, wantedPitch, dt);
+            _effectiveDistance = clear;
 
-            Vector3 lookPoint = target.position + lookOffset;
-            Vector3 toLook = lookPoint - transform.position;
+            // Critically-damped spring: no overshoot.
+            transform.position = Vector3.SmoothDamp(transform.position,
+                DesiredPosition(clear, wantedPitch), ref _velocity,
+                positionSmoothTime, Mathf.Infinity, dt);
+
+            Vector3 forward = target.forward; forward.y = 0f;
+            if (forward.sqrMagnitude < 0.0001f) forward = Vector3.forward;
+            forward.Normalize();
+            Vector3 right = new Vector3(forward.z, 0f, -forward.x);
+            Vector3 lookPoint = lookAnchor
+                + forward * (reduced ? lookAheadMeters * 0.4f : speedNorm * lookAheadMeters)
+                + right * (reduced ? 0f : steer * speedNorm * 1.4f);
+            if (!_lookInitialized) { _smoothedLookPoint = lookPoint; _lookInitialized = true; }
+            _smoothedLookPoint = Vector3.SmoothDamp(_smoothedLookPoint, lookPoint,
+                ref _lookVelocity, 0.12f, Mathf.Infinity, dt);
+
+            Vector3 toLook = _smoothedLookPoint - transform.position;
             if (toLook.sqrMagnitude > 0.0001f)
             {
-                Quaternion desiredRotation = Quaternion.LookRotation(toLook.normalized, Vector3.up);
-                transform.rotation = Quaternion.Slerp(
-                    transform.rotation, desiredRotation,
+                transform.rotation = Quaternion.Slerp(transform.rotation,
+                    Quaternion.LookRotation(toLook.normalized, Vector3.up),
                     1f - Mathf.Exp(-rotationSmooth * dt));
             }
-
+            ApplyFieldOfView(reduced ? 0f : speedNorm, false);
             ApplyShake(dt);
+        }
+
+        private void ApplyFieldOfView(float speedNorm, bool snap)
+        {
+            if (_camera == null) _camera = GetComponent<Camera>();
+            if (_camera == null) return;
+            float wanted = _mode == CameraMode.Follow
+                ? baseFieldOfView + speedNorm * speedFovBoost
+                : showcaseFieldOfView;
+            _camera.fieldOfView = snap ? wanted
+                : Mathf.MoveTowards(_camera.fieldOfView, wanted, Time.unscaledDeltaTime * 14f);
+        }
+
+        private float CollisionClearDistance(Vector3 anchor, float wanted, float pitch, float dt)
+        {
+            if (!collisionAvoidance) return wanted;
+            Vector3 direction = Quaternion.Euler(pitch, _yaw, 0f) * new Vector3(0f, 0f, -1f);
+            float clear = wanted;
+            RaycastHit hit;
+            if (Physics.SphereCast(anchor, collisionRadius, direction, out hit, wanted,
+                    collisionMask, QueryTriggerInteraction.Ignore)
+                && (target == null || !hit.transform.IsChildOf(target)))
+            {
+                clear = Mathf.Clamp(hit.distance, collisionMinDistance, wanted);
+            }
+            if (_collisionDistance < 0f || clear < _collisionDistance)
+                _collisionDistance = clear; // pull in immediately
+            else
+                _collisionDistance = Mathf.MoveTowards(_collisionDistance, clear, dt * 6f);
+            return Mathf.Min(wanted, _collisionDistance);
+        }
+
+        private void UpdateShowcase(float dt, bool snap)
+        {
+            Transform focus = _showcaseFocus != null ? _showcaseFocus : target;
+            if (focus == null) return;
+            bool garage = _mode == CameraMode.GarageOrbit;
+            float radius = garage ? garageRadius : showcaseRadius;
+            float height = garage ? garageHeight : showcaseHeight;
+            float orbitSpeed = IsReducedMotion() ? 0f
+                : (garage ? garageOrbitDegreesPerSecond : showcaseOrbitDegreesPerSecond);
+
+            if (Input.GetMouseButton(0) || Input.GetMouseButton(1))
+                _showcaseYaw += Input.GetAxis("Mouse X") * orbitSensitivity * 90f * dt;
+            else
+                _showcaseYaw += orbitSpeed * dt;
+
+            float rad = _showcaseYaw * Mathf.Deg2Rad;
+            Vector3 desired = focus.position + new Vector3(
+                Mathf.Sin(rad) * radius, height, -Mathf.Cos(rad) * radius);
+            if (snap) { transform.position = desired; _velocity = Vector3.zero; }
+            else transform.position = Vector3.SmoothDamp(transform.position, desired,
+                ref _velocity, 0.35f, Mathf.Infinity, dt);
+
+            Vector3 toLook = focus.position + Vector3.up * 1.1f - transform.position;
+            if (toLook.sqrMagnitude > 0.0001f)
+            {
+                Quaternion rot = Quaternion.LookRotation(toLook.normalized, Vector3.up);
+                transform.rotation = snap ? rot
+                    : Quaternion.Slerp(transform.rotation, rot, 1f - Mathf.Exp(-6f * dt));
+            }
+            ApplyFieldOfView(0f, snap);
         }
 
         private void HandleOrbitInput(float dt)
         {
-            if (Input.GetMouseButton(1))
-            {
-                float dx = Input.GetAxis("Mouse X");
-                float dy = Input.GetAxis("Mouse Y");
-                if (Mathf.Abs(dx) > 0.0001f || Mathf.Abs(dy) > 0.0001f)
-                {
-                    _yaw += dx * orbitSensitivity * 60f * dt;
-                    _pitch = Mathf.Clamp(_pitch - dy * orbitSensitivity * 60f * dt, minPitch, maxPitch);
-                    _timeSinceManualOrbit = 0f;
-                }
-            }
+            if (!Input.GetMouseButton(1)) return;
+            float dx = Input.GetAxis("Mouse X");
+            float dy = Input.GetAxis("Mouse Y");
+            if (Mathf.Abs(dx) <= 0.0001f && Mathf.Abs(dy) <= 0.0001f) return;
+            _yaw += dx * orbitSensitivity * 60f * dt;
+            _pitch = Mathf.Clamp(_pitch - dy * orbitSensitivity * 60f * dt, minPitch, maxPitch);
+            _timeSinceManualOrbit = 0f;
         }
 
         private void HandleZoomInput()
         {
             float scroll = Input.GetAxis("Mouse ScrollWheel");
             if (Mathf.Abs(scroll) > 0.0001f)
+            {
                 _distance = Mathf.Clamp(_distance - scroll * zoomSpeed * 10f, minDistance, maxDistance);
-
-            // Two-finger pinch zoom.
+                _timeSinceManualOrbit = 0f;
+            }
             if (Input.touchCount == 2)
             {
-                Vector2 a = Input.GetTouch(0).position;
-                Vector2 b = Input.GetTouch(1).position;
-                float pinch = Vector2.Distance(a, b);
+                float pinch = Vector2.Distance(Input.GetTouch(0).position, Input.GetTouch(1).position);
                 if (_lastPinchDistance > 0f)
                 {
-                    float delta = (pinch - _lastPinchDistance) * 0.02f;
-                    _distance = Mathf.Clamp(_distance - delta, minDistance, maxDistance);
+                    _distance = Mathf.Clamp(
+                        _distance - (pinch - _lastPinchDistance) * 0.02f, minDistance, maxDistance);
+                    _timeSinceManualOrbit = 0f;
                 }
                 _lastPinchDistance = pinch;
             }
-            else
-            {
-                _lastPinchDistance = -1f;
-            }
+            else _lastPinchDistance = -1f;
         }
 
         private void ApplyShake(float dt)
@@ -185,12 +384,11 @@ namespace DeliveryLife
             if (_trauma <= 0f) return;
             _trauma = Mathf.Max(0f, _trauma - dt * 1.6f);
             if (IsReducedMotion()) { _trauma = 0f; return; }
-            float strength = _trauma * _trauma * 0.45f;
+            float strength = _trauma * _trauma * 0.35f;
             float t = Time.unscaledTime * 42f;
-            Vector3 shakeOffset = new Vector3(
+            transform.position += new Vector3(
                 Mathf.Sin(t * 1.13f), Mathf.Sin(t * 1.71f + 1.3f), Mathf.Sin(t * 0.97f + 2.1f))
                 * strength;
-            transform.position += shakeOffset;
         }
     }
 }

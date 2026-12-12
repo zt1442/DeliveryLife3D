@@ -1,0 +1,522 @@
+#!/usr/bin/env python3
+"""Delivery Life 3D UI sprite generator (PIL, 4x supersampled).
+
+Regenerate:  python3 generate_sprites.py.txt [output_dir]
+Default output: ../Sprites relative to this file (or ./Assets/UI/Sprites).
+Writes PNGs plus Unity .meta files (Sprite import, 9-slice borders).
+Palette (GDD v0.2): blue #2478ED, green #24B878, gold #FFC344,
+red #EF5350, navy #192B45, soft white #F4F7FC.
+Icons are white glyphs on transparency -> tint via Image.color in Unity.
+"""
+import hashlib, math, os, sys
+from PIL import Image, ImageDraw, ImageFilter
+
+SS = 4  # supersample factor
+BLUE=(36,120,237); GREEN=(36,184,120); GOLD=(255,195,68); RED=(239,83,80)
+NAVY=(25,43,69); SOFT=(244,247,252); WHITE=(255,255,255); SLATE=(96,112,134)
+
+def mix(c, o, t): return tuple(round(c[i]+(o[i]-c[i])*t) for i in range(3))
+def light(c,t): return mix(c,WHITE,t)
+def dark(c,t): return mix(c,(0,0,0),t)
+
+OUT = sys.argv[1] if len(sys.argv)>1 else os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "Sprites")
+os.makedirs(OUT, exist_ok=True)
+MANIFEST = []  # (name, w, h, border L,B,R,T or None)
+
+def save(img, name, border=None):
+    img.save(os.path.join(OUT, name+".png"))
+    MANIFEST.append((name, img.width, img.height, border))
+
+def canvas(w,h): return Image.new("RGBA",(w*SS,h*SS),(0,0,0,0))
+
+def down(img,w,h): return img.resize((w,h), Image.LANCZOS)
+
+def gradient(w,h,top,bottom):
+    g=Image.new("RGBA",(w*SS,h*SS))
+    px=g.load()
+    for y in range(h*SS):
+        t=y/max(1,h*SS-1)
+        c=mix(top,bottom,t)
+        for x in range(w*SS): px[x,y]=c+(255,)
+    return g
+
+def rounded_panel(name,w,h,radius,base,border,alpha=255,shadow=True,gloss=True):
+    img=canvas(w,h); inset=10
+    if shadow:
+        sh=canvas(w,h); d=ImageDraw.Draw(sh)
+        d.rounded_rectangle([(inset+2)*SS,(inset+9)*SS,(w-inset-2)*SS,(h-inset+3)*SS],
+                            radius=radius*SS, fill=(10,18,32,120))
+        img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(7*SS)))
+    mask=Image.new("L",(w*SS,h*SS),0); md=ImageDraw.Draw(mask)
+    md.rounded_rectangle([inset*SS,inset*SS,(w-inset)*SS,(h-inset)*SS],
+                         radius=radius*SS, fill=255)
+    grad=gradient(w,h,light(base,0.16),dark(base,0.10))
+    if alpha<255: grad.putalpha(alpha)
+    img.paste(grad,(0,0),mask)
+    d=ImageDraw.Draw(img)
+    # darker bottom rim + top highlight (cartoon bevel)
+    d.rounded_rectangle([inset*SS,inset*SS,(w-inset)*SS,(h-inset)*SS],radius=radius*SS,
+                        outline=dark(base,0.28)+(200,),width=3*SS)
+    d.rounded_rectangle([(inset+3)*SS,(inset+3)*SS,(w-inset-3)*SS,(h-inset-3)*SS],
+                        radius=max(4,radius-3)*SS,outline=(255,255,255,110),width=2*SS)
+    if gloss:
+        gl=canvas(w,h); gd=ImageDraw.Draw(gl)
+        gd.ellipse([(inset+14)*SS,(inset+6)*SS,(w-inset-14)*SS,(inset+ (h-2*inset)*0.42)*SS],
+                   fill=(255,255,255,52))
+        gl.putalpha(Image.composite(gl.split()[3],Image.new("L",gl.size,0),mask))
+        img.alpha_composite(gl.filter(ImageFilter.GaussianBlur(6*SS)))
+    save(down(img,w,h),name,border)
+
+def circle_btn(name,base,size=192,alpha=255):
+    img=canvas(size,size); inset=12
+    sh=canvas(size,size); d=ImageDraw.Draw(sh)
+    d.ellipse([(inset+2)*SS,(inset+10)*SS,(size-inset-2)*SS,(size-inset+4)*SS],fill=(10,18,32,120))
+    img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(7*SS)))
+    mask=Image.new("L",(size*SS,size*SS),0); md=ImageDraw.Draw(mask)
+    md.ellipse([inset*SS,inset*SS,(size-inset)*SS,(size-inset)*SS],fill=255)
+    grad=gradient(size,size,light(base,0.18),dark(base,0.12))
+    if alpha<255: grad.putalpha(alpha)
+    img.paste(grad,(0,0),mask)
+    d=ImageDraw.Draw(img)
+    d.ellipse([inset*SS,inset*SS,(size-inset)*SS,(size-inset)*SS],
+              outline=dark(base,0.30)+(210,),width=4*SS)
+    d.ellipse([(inset+4)*SS,(inset+4)*SS,(size-inset-4)*SS,(size-inset-4)*SS],
+              outline=(255,255,255,120),width=2*SS)
+    gl=canvas(size,size); gd=ImageDraw.Draw(gl)
+    gd.ellipse([(inset+22)*SS,(inset+10)*SS,(size-inset-22)*SS,(size*0.48)*SS],fill=(255,255,255,58))
+    gl.putalpha(Image.composite(gl.split()[3],Image.new("L",gl.size,0),mask))
+    img.alpha_composite(gl.filter(ImageFilter.GaussianBlur(6*SS)))
+    save(down(img,size,size),name)
+
+# ------------------------------------------------------------------ panels
+for nm,col in [("white",SOFT),("navy",NAVY),("blue",BLUE),("green",GREEN),
+               ("gold",GOLD),("red",RED),("slate",SLATE)]:
+    rounded_panel("panel_"+nm,256,256,44,col,(64,64,64,64))
+rounded_panel("panel_navy_translucent",256,256,44,NAVY,(64,64,64,64),alpha=216)
+rounded_panel("card_white",256,160,36,WHITE,(56,56,56,56))
+rounded_panel("card_soft",256,160,36,SOFT,(56,56,56,56))
+# pills (buttons) + chips
+for nm,col in [("blue",BLUE),("green",GREEN),("gold",GOLD),("red",RED),
+               ("navy",NAVY),("white",SOFT),("slate",SLATE)]:
+    rounded_panel("pill_"+nm,256,128,54,col,(72,56,72,56))
+for nm,col in [("navy",NAVY),("white",SOFT),("blue",BLUE),("gold",GOLD),("green",GREEN),("red",RED)]:
+    rounded_panel("chip_"+nm,256,96,38,col,(48,40,48,40))
+rounded_panel("chip_navy_translucent",256,96,38,NAVY,(48,40,48,40),alpha=216)
+# bars
+rounded_panel("bar_track",256,64,22,(203,214,229),(32,28,32,28),shadow=False,gloss=False)
+rounded_panel("bar_track_dark",256,64,22,(13,24,42),(32,28,32,28),shadow=False,gloss=False)
+for nm,col in [("green",GREEN),("blue",BLUE),("gold",GOLD),("red",RED)]:
+    rounded_panel("bar_fill_"+nm,256,64,22,col,(32,28,32,28),shadow=False)
+# circular buttons
+for nm,col in [("blue",BLUE),("green",GREEN),("gold",GOLD),("red",RED),
+               ("navy",NAVY),("white",SOFT)]:
+    circle_btn("circle_"+nm,col)
+circle_btn("circle_navy_translucent",NAVY,alpha=222)
+# joystick
+def joystick_base():
+    s=256; img=canvas(s,s); d=ImageDraw.Draw(img)
+    d.ellipse([14*SS,14*SS,(s-14)*SS,(s-14)*SS],fill=(25,43,69,120),
+              outline=(255,255,255,170),width=5*SS)
+    d.ellipse([52*SS,52*SS,(s-52)*SS,(s-52)*SS],outline=(255,255,255,70),width=3*SS)
+    for a in (0,90,180,270):
+        x=128+88*math.cos(math.radians(a)); y=128+88*math.sin(math.radians(a))
+        d.ellipse([(x-7)*SS,(y-7)*SS,(x+7)*SS,(y+7)*SS],fill=(255,255,255,190))
+    save(down(img,s,s),"joystick_base")
+joystick_base(); circle_btn("joystick_knob",BLUE,192)
+# toggle / slider / checkbox
+rounded_panel("toggle_track_off",160,96,38,(176,189,207),(44,40,44,40),shadow=False,gloss=False)
+rounded_panel("toggle_track_on",160,96,38,GREEN,(44,40,44,40),shadow=False)
+circle_btn("toggle_knob",WHITE,96); circle_btn("slider_handle",WHITE,96)
+rounded_panel("checkbox_off",96,96,22,WHITE,(30,30,30,30),shadow=False,gloss=False)
+rounded_panel("checkbox_on",96,96,22,GREEN,(30,30,30,30),shadow=False)
+rounded_panel("input_field",256,96,28,WHITE,(40,36,40,36),shadow=False,gloss=False)
+# minimap frame: navy ring, transparent centre
+def minimap_frame():
+    s=256; img=canvas(s,s); d=ImageDraw.Draw(img)
+    d.rounded_rectangle([8*SS,14*SS,(s-8)*SS,(s-2)*SS],radius=44*SS,outline=(10,18,32,110),width=20*SS)
+    img=img.filter(ImageFilter.GaussianBlur(5*SS)); d=ImageDraw.Draw(img)
+    d.rounded_rectangle([8*SS,8*SS,(s-8)*SS,(s-8)*SS],radius=44*SS,
+                        outline=NAVY+(255,),width=20*SS)
+    d.rounded_rectangle([8*SS,8*SS,(s-8)*SS,(s-8)*SS],radius=44*SS,
+                        outline=(255,255,255,110),width=3*SS)
+    save(down(img,s,s),"minimap_frame",(48,48,48,48))
+minimap_frame()
+# soft radial glow (behind logo / success stars), tintable white
+def glow():
+    s=256; img=Image.new("RGBA",(s,s),(0,0,0,0)); px=img.load()
+    for y in range(s):
+        for x in range(s):
+            r=math.hypot(x-128,y-128)/128.0
+            a=max(0.0,1.0-r)**2
+            px[x,y]=(255,255,255,round(255*a))
+    save(img,"glow_soft")
+glow()
+# sunburst rays (success / level-up backdrop), tintable
+def sunburst():
+    s=512; img=canvas(s,s); d=ImageDraw.Draw(img)
+    for i in range(12):
+        a1=math.radians(i*30); a2=math.radians(i*30+15)
+        d.polygon([(256*SS,256*SS),
+                   ((256+300*math.cos(a1))*SS,(256+300*math.sin(a1))*SS),
+                   ((256+300*math.cos(a2))*SS,(256+300*math.sin(a2))*SS)],
+                  fill=(255,255,255,46))
+    save(down(img,s,s),"sunburst")
+sunburst()
+
+# ------------------------------------------------------------------ icons
+W=(255,255,255,255)
+def icon(name,fn):
+    s=128; img=canvas(s,s); d=ImageDraw.Draw(img); fn(d); save(down(img,s,s),"icon_"+name)
+def L(d,pts,w=11,col=W):
+    p=[(x*SS,y*SS) for x,y in pts]
+    d.line(p,fill=col,width=w*SS,joint="curve")
+    for x,y in (pts[0],pts[-1]):
+        r=w/2; d.ellipse([(x-r)*SS,(y-r)*SS,(x+r)*SS,(y+r)*SS],fill=col)
+def P(d,pts,col=W): d.polygon([(x*SS,y*SS) for x,y in pts],fill=col)
+def E(d,box,col=W,width=None):
+    b=[v*SS for v in box]
+    if width: d.ellipse(b,outline=col,width=width*SS)
+    else: d.ellipse(b,fill=col)
+def RR(d,box,r,col=W,width=None):
+    b=[v*SS for v in box]
+    if width: d.rounded_rectangle(b,radius=r*SS,outline=col,width=width*SS)
+    else: d.rounded_rectangle(b,radius=r*SS,fill=col)
+def star_pts(cx,cy,r,rot=-90):
+    pts=[]
+    for i in range(10):
+        a=math.radians(rot+i*36); rad=r if i%2==0 else r*0.48
+        pts.append((cx+rad*math.cos(a),cy+rad*math.sin(a)))
+    return pts
+
+icon("play",lambda d:P(d,[(42,28),(42,100),(102,64)]))
+icon("pause",lambda d:(RR(d,[36,28,56,100],8),RR(d,[72,28,92,100],8)))
+icon("check",lambda d:L(d,[(26,68),(52,94),(104,34)],14))
+icon("x",lambda d:(L(d,[(34,34),(94,94)],13),L(d,[(94,34),(34,94)],13)))
+icon("arrow_right",lambda d:(L(d,[(24,64),(96,64)],13),L(d,[(68,34),(100,64),(68,94)],13)))
+icon("arrow_up",lambda d:(L(d,[(64,104),(64,32)],13),L(d,[(34,60),(64,28),(94,60)],13)))
+icon("chevron_left",lambda d:L(d,[(82,28),(46,64),(82,100)],14))
+icon("chevron_up",lambda d:L(d,[(28,84),(64,44),(100,84)],15))
+icon("chevron_down",lambda d:L(d,[(28,44),(64,84),(100,44)],15))
+icon("star",lambda d:P(d,star_pts(64,66,46)))
+icon("coin",lambda d:(E(d,[20,20,108,108]),E(d,[34,34,94,94],(0,0,0,0))))
+def _coin(d):
+    E(d,[18,18,110,110]); 
+    d.ellipse([33*SS,33*SS,95*SS,95*SS],outline=(0,0,0,90),width=5*SS)
+    L(d,[(64,42),(64,86)],10,(0,0,0,110)); L(d,[(48,54),(80,54)],9,(0,0,0,110))
+    L(d,[(48,74),(80,74)],9,(0,0,0,110))
+icon("coin",_coin)
+def _clock(d):
+    E(d,[18,18,110,110],width=11); L(d,[(64,64),(64,38)],11); L(d,[(64,64),(86,76)],11)
+icon("clock",_clock)
+def _pin(d):
+    P(d,[(64,112),(30,66),(98,66)])
+    E(d,[26,16,102,92]); E(d,[48,38,80,70],(0,0,0,0))
+    d.ellipse([48*SS,38*SS,80*SS,70*SS],fill=(0,0,0,0))
+icon("pin",_pin)
+def _gear(d):
+    for i in range(8):
+        a=math.radians(i*45)
+        x,y=64+38*math.cos(a),64+38*math.sin(a)
+        L(d,[(64+26*math.cos(a),64+26*math.sin(a)),(x,y)],17)
+    E(d,[34,34,94,94]); d.ellipse([50*SS,50*SS,78*SS,78*SS],fill=(0,0,0,0))
+icon("gear",_gear)
+def _profile(d):
+    E(d,[44,18,84,58]); 
+    d.pieslice([22*SS,62*SS,106*SS,128*SS],180,360,fill=W)
+icon("profile",_profile)
+def _phone(d):
+    RR(d,[38,14,90,114],12,width=10); L(d,[(54,100),(74,100)],8)
+    P(d,[(52,44),(52,76),(80,60)])
+icon("phone",_phone)
+def _car(d):
+    P(d,[(30,78),(38,48),(90,48),(98,78)])
+    RR(d,[18,72,110,96],10); E(d,[30,88,52,110]); E(d,[76,88,98,110])
+icon("garage",_car); icon("car",_car)
+def _bike(d):
+    E(d,[10,66,48,104],width=9); E(d,[80,66,118,104],width=9)
+    L(d,[(29,85),(56,52),(99,85)],9); L(d,[(56,52),(74,85)],9)
+    L(d,[(50,40),(66,40)],9); L(d,[(56,52),(52,40)],9)
+    L(d,[(92,44),(99,85)],9); L(d,[(84,40),(100,40)],9)
+icon("bike",_bike)
+def _package(d):
+    P(d,[(64,16),(108,40),(64,64),(20,40)])
+    P(d,[(20,40),(64,64),(64,112),(20,88)],(255,255,255,215))
+    P(d,[(108,40),(64,64),(64,112),(108,88)],(255,255,255,170))
+icon("package",_package)
+def _trophy(d):
+    d.pieslice([28*SS,14*SS,100*SS,86*SS],0,180,fill=W)
+    RR(d,[28,14,100,34],6)
+    d.arc([12*SS,22*SS,44*SS,62*SS],90,270,fill=W,width=9*SS)
+    d.arc([84*SS,22*SS,116*SS,62*SS],270,90,fill=W,width=9*SS)
+    RR(d,[56,74,72,96],4); RR(d,[38,96,90,110],6)
+icon("trophy",_trophy)
+def _home(d):
+    P(d,[(64,16),(112,60),(96,60),(96,110),(32,110),(32,60),(16,60)])
+icon("home",_home)
+def _sound(d):
+    P(d,[(22,52),(44,52),(72,30),(72,98),(44,76),(22,76)])
+    d.arc([66*SS,40*SS,102*SS,88*SS],300,60,fill=W,width=9*SS)
+    d.arc([78*SS,28*SS,118*SS,100*SS],300,60,fill=W,width=9*SS)
+icon("sound",_sound)
+def _vibration(d):
+    RR(d,[46,20,82,108],10,width=10)
+    L(d,[(28,44),(20,64),(28,84)],8); L(d,[(100,44),(108,64),(100,84)],8)
+icon("vibration",_vibration)
+def _map(d):
+    P(d,[(18,30),(48,20),(80,30),(110,20),(110,98),(80,108),(48,98),(18,108)])
+    L(d,[(48,20),(48,98)],6,(0,0,0,90)); L(d,[(80,30),(80,108)],6,(0,0,0,90))
+icon("map",_map)
+def _bell(d):
+    d.pieslice([30*SS,22*SS,98*SS,96*SS],180,360,fill=W)
+    RR(d,[24,76,104,90],7); E(d,[54,92,74,112]); E(d,[57,12,71,26])
+icon("bell",_bell)
+def _target(d):
+    E(d,[16,16,112,112],width=10); E(d,[40,40,88,88],width=9); E(d,[56,56,72,72])
+icon("target",_target)
+def _horn(d):
+    P(d,[(24,54),(52,54),(96,28),(96,100),(52,74),(24,74)])
+    RR(d,[30,74,46,104],6)
+icon("horn",_horn)
+def _brake(d):
+    pts=[(64+46*math.cos(math.radians(22.5+i*45)),64+46*math.sin(math.radians(22.5+i*45))) for i in range(8)]
+    P(d,pts); L(d,[(44,64),(84,64)],13,(0,0,0,120))
+icon("brake",_brake)
+def _cash(d):
+    RR(d,[12,34,116,94],10); E(d,[48,48,80,80],(0,0,0,0))
+    d.ellipse([48*SS,48*SS,80*SS,80*SS],outline=(0,0,0,100),width=5*SS)
+icon("cash",_cash)
+icon("bolt",lambda d:P(d,[(72,12),(34,70),(58,70),(50,116),(96,54),(70,54)]))
+def _shield(d):
+    P(d,[(64,14),(104,28),(104,62),(64,114),(24,62),(24,28)])
+    L(d,[(44,62),(58,76),(86,44)],11,(0,0,0,110))
+icon("shield",_shield)
+def _flag(d):
+    L(d,[(34,112),(34,16)],10); P(d,[(34,18),(98,34),(34,54)])
+icon("flag",_flag)
+def _lock(d):
+    RR(d,[28,56,100,112],10)
+    d.arc([40*SS,16*SS,88*SS,72*SS],180,360,fill=W,width=11*SS)
+    E(d,[56,72,72,88],(0,0,0,110))
+icon("lock",_lock)
+def _wrench(d):
+    L(d,[(44,84),(92,36)],20)
+    d.pieslice([62*SS,8*SS,118*SS,64*SS],40,320,fill=W)
+    P(d,[(96,10),(118,32),(88,44)])
+    E(d,[26,80,54,108])
+icon("wrench",_wrench)
+def _chart(d):
+    RR(d,[24,66,44,108],5); RR(d,[54,44,74,108],5); RR(d,[84,24,104,108],5)
+icon("chart",_chart)
+def _users(d):
+    E(d,[30,22,62,54]); d.pieslice([14*SS,58*SS,78*SS,116*SS],180,360,fill=W)
+    E(d,[70,28,98,56],(255,255,255,200))
+    d.pieslice([62*SS,62*SS,114*SS,112*SS],180,360,fill=(255,255,255,200))
+icon("users",_users)
+def _building(d):
+    RR(d,[34,16,94,112],6)
+    for r in range(3):
+        for c in range(2):
+            RR(d,[46+c*24,30+r*24,60+c*24,44+r*24],3,(0,0,0,110))
+    RR(d,[56,92,72,112],3,(0,0,0,110))
+icon("building",_building)
+def _drone(d):
+    for cx,cy in [(26,26),(102,26),(26,102),(102,102)]:
+        E(d,[cx-18,cy-8,cx+18,cy+8],(255,255,255,210))
+    L(d,[(26,26),(52,52)],9); L(d,[(102,26),(76,52)],9)
+    L(d,[(26,102),(52,76)],9); L(d,[(102,102),(76,76)],9)
+    RR(d,[44,48,84,80],12); E(d,[56,56,72,72],(0,0,0,110))
+icon("drone",_drone)
+def _gift(d):
+    RR(d,[22,52,106,112],8); RR(d,[16,34,112,56],8)
+    L(d,[(64,34),(64,112)],10,(0,0,0,100))
+    d.arc([30*SS,10*SS,64*SS,42*SS],90,330,fill=W,width=9*SS)
+    d.arc([64*SS,10*SS,98*SS,42*SS],210,90,fill=W,width=9*SS)
+icon("gift",_gift)
+def _list(d):
+    for y in (36,64,92):
+        E(d,[20,y-7,34,y+7]); L(d,[(48,y),(108,y)],11)
+icon("list",_list)
+def _help(d):
+    d.arc([38*SS,16*SS,92*SS,70*SS],180,430,fill=W,width=13*SS)
+    L(d,[(64,62),(64,80)],13); E(d,[56,94,72,110])
+icon("help",_help)
+def _refresh(d):
+    d.arc([24*SS,24*SS,104*SS,104*SS],300,170,fill=W,width=12*SS)
+    P(d,[(104,18),(112,52),(78,44)])
+icon("refresh",_refresh)
+def _exit(d):
+    RR(d,[24,18,76,110],8,width=10)
+    L(d,[(58,64),(104,64)],11); L(d,[(84,40),(106,64),(84,88)],11)
+icon("exit",_exit)
+def _save(d):
+    P(d,[(26,16),(84,16),(104,38),(104,112),(26,112)])
+    RR(d,[42,16,84,46],4,(0,0,0,100)); RR(d,[40,68,90,112],5,(0,0,0,100))
+icon("save",_save)
+def _heart(d):
+    E(d,[18,26,64,72]); E(d,[64,26,110,72]); P(d,[(22,58),(106,58),(64,112)])
+icon("heart",_heart)
+def _warning(d):
+    P(d,[(64,16),(114,106),(14,106)])
+    L(d,[(64,50),(64,80)],12,(0,0,0,120)); E(d,[57,88,71,102],(0,0,0,120))
+icon("warning",_warning)
+# logo emblem: gold pin + package, full colour
+def emblem():
+    s=256; img=canvas(s,s); d=ImageDraw.Draw(img)
+    sh=canvas(s,s); sd=ImageDraw.Draw(sh)
+    sd.ellipse([34*SS,40*SS,222*SS,228*SS],fill=(10,18,32,110))
+    img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(8*SS))); d=ImageDraw.Draw(img)
+    d.ellipse([30*SS,26*SS,226*SS,222*SS],fill=BLUE+(255,),outline=dark(BLUE,0.3)+(255,),width=6*SS)
+    d.ellipse([42*SS,38*SS,214*SS,210*SS],outline=(255,255,255,130),width=4*SS)
+    # package
+    P2=lambda pts,col:d.polygon([(x*SS,y*SS) for x,y in pts],fill=col)
+    P2([(128,58),(188,92),(128,126),(68,92)],GOLD+(255,))
+    P2([(68,92),(128,126),(128,196),(68,162)],mix(GOLD,(0,0,0),0.12)+(255,))
+    P2([(188,92),(128,126),(128,196),(188,162)],mix(GOLD,WHITE,0.10)+(255,))
+    L(d,[(128,58),(128,126)],8,(255,255,255,200))
+    # pin dot
+    d.ellipse([108*SS,96*SS,148*SS,136*SS],fill=RED+(255,),outline=WHITE+(255,),width=5*SS)
+    save(down(img,s,s),"logo_emblem")
+emblem()
+
+
+# white bar fill (tintable), skyline silhouette, backdrop gradient
+rounded_panel("bar_fill_white",256,64,22,WHITE,(32,28,32,28),shadow=False)
+def skyline():
+    import random
+    rnd=random.Random(7); w,h=1024,256; img=canvas(w,h); d=ImageDraw.Draw(img)
+    x=0
+    while x<w:
+        bw=rnd.randint(56,110); bh=rnd.randint(70,215)
+        col=mix(NAVY,BLUE,rnd.uniform(0,0.25))+(255,)
+        d.rectangle([x*SS,(h-bh)*SS,(x+bw)*SS,h*SS],fill=col)
+        for wy in range(h-bh+16,h-18,26):
+            for wx in range(x+10,x+bw-14,24):
+                if rnd.random()<0.55:
+                    d.rectangle([wx*SS,wy*SS,(wx+10)*SS,(wy+13)*SS],fill=GOLD+(230,))
+        x+=bw+rnd.randint(2,14)
+    save(down(img,w,h),"skyline")
+skyline()
+def backdrop():
+    w,h=512,512; img=gradient(w,h,mix(BLUE,NAVY,0.25),NAVY); d=ImageDraw.Draw(img)
+    for cx,cy,r,a in [(90,90,150,36),(440,140,190,30),(380,470,220,26),(60,430,160,22)]:
+        d.ellipse([(cx-r)*SS,(cy-r)*SS,(cx+r)*SS,(cy+r)*SS],fill=(255,255,255,a))
+    img=img.filter(ImageFilter.GaussianBlur(30*SS))
+    save(down(img,w,h),"backdrop_gradient")
+backdrop()
+
+# ------------------------------------------------------------------ .meta
+META = """fileFormatVersion: 2
+guid: {guid}
+TextureImporter:
+  internalIDToNameTable: []
+  externalObjects: {{}}
+  serializedVersion: 13
+  mipmaps:
+    mipMapMode: 0
+    enableMipMap: 0
+    sRGBTexture: 1
+    linearTexture: 0
+    fadeOut: 0
+    borderMipMap: 0
+    mipMapsPreserveCoverage: 0
+    alphaTestReferenceValue: 0.5
+    mipMapFadeDistanceStart: 1
+    mipMapFadeDistanceEnd: 3
+  bumpmap:
+    convertToNormalMap: 0
+    externalNormalMap: 0
+    heightScale: 0.25
+    normalMapFilter: 0
+    flipGreenChannel: 0
+  isReadable: 0
+  streamingMipmaps: 0
+  streamingMipmapsPriority: 0
+  vTOnly: 0
+  ignoreMipmapLimit: 0
+  grayScaleToAlpha: 0
+  generateCubemap: 6
+  cubemapConvolution: 0
+  seamlessCubemap: 0
+  textureFormat: 1
+  maxTextureSize: 512
+  textureSettings:
+    serializedVersion: 2
+    filterMode: 1
+    aniso: 1
+    mipBias: 0
+    wrapU: 1
+    wrapV: 1
+    wrapW: 1
+  nPOTScale: 0
+  lightmap: 0
+  compressionQuality: 50
+  spriteMode: 1
+  spriteExtrude: 1
+  spriteMeshType: 1
+  alignment: 0
+  spritePivot: {{x: 0.5, y: 0.5}}
+  spritePixelsToUnits: 100
+  spriteBorder: {{x: {bl}, y: {bb}, z: {br}, w: {bt}}}
+  spriteGenerateFallbackPhysicsShape: 1
+  alphaUsage: 1
+  alphaIsTransparency: 1
+  spriteTessellationDetail: -1
+  textureType: 8
+  textureShape: 1
+  singleChannelComponent: 0
+  flipbookRows: 1
+  flipbookColumns: 1
+  maxTextureSizeSet: 0
+  compressionQualitySet: 0
+  textureFormatSet: 0
+  ignorePngGamma: 0
+  applyGammaDecoding: 0
+  swizzle: 50462976
+  cookieLightType: 0
+  platformSettings:
+  - serializedVersion: 3
+    buildTarget: DefaultTexturePlatform
+    maxTextureSize: 512
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 1
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  spriteSheet:
+    serializedVersion: 2
+    sprites: []
+    outline: []
+    physicsShape: []
+    bones: []
+    spriteID: 5e97eb03825dee720800000000000000
+    internalID: 0
+    vertices: []
+    indices:
+    edges: []
+    weights: []
+    secondaryTextures: []
+    nameFileIdTable: {{}}
+  spritePackingTag:
+  pSDRemoveMatte: 0
+  pSDShowRemoveMatteOption: 0
+  userData:
+  assetBundleName:
+  assetBundleVariant:
+"""
+seen={}
+for name,w,h,border in MANIFEST:
+    seen[name]=(w,h,border)  # last wins (icon_coin/car dupes)
+for name,(w,h,border) in sorted(seen.items()):
+    bl,bb,br,bt = border if border else (0,0,0,0)
+    guid=hashlib.md5(("DeliveryLifeUI/"+name).encode()).hexdigest()
+    with open(os.path.join(OUT,name+".png.meta"),"w") as f:
+        f.write(META.format(guid=guid,bl=bl,bb=bb,br=br,bt=bt))
+print("sprites:",len(seen))
+for name in sorted(seen):
+    w,h,b=seen[name]; print(name,w,h,b if b else "-")

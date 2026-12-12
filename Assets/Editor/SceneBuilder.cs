@@ -263,8 +263,11 @@ namespace DeliveryLife.EditorTools
             // URP asset (Mobile) as the global pipeline.
             var urp = AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>("Assets/Settings/Mobile_RPAsset.asset");
             if (urp != null) GraphicsSettings.defaultRenderPipeline = urp;
-            // City is 190m wide; the template 50m URP shadow distance left
-            // everything beyond it sampling as shadowed in overview views.
+            // ART POLISH (Workstream B, lighting): soft shadows on, 4
+            // cascades, 2048 main-light map. City is 190m wide; the template
+            // 50m URP shadow distance left everything beyond it sampling as
+            // shadowed in overview views, so keep 130m. Sun/ambient/post
+            // volume live in SceneBuilder.City.cs BuildCamerasAndLights.
             foreach (string rpPath in new[]
                      { "Assets/Settings/Mobile_RPAsset.asset", "Assets/Settings/PC_RPAsset.asset" })
             {
@@ -277,6 +280,10 @@ namespace DeliveryLife.EditorTools
                 if (cascades != null) cascades.intValue = 4;
                 var res = so.FindProperty("m_MainLightShadowmapResolution");
                 if (res != null) res.intValue = 2048;
+                var soft = so.FindProperty("m_SoftShadowsSupported");
+                if (soft != null) soft.boolValue = true;
+                var addRes = so.FindProperty("m_AdditionalLightsShadowmapResolution");
+                if (addRes != null) addRes.intValue = 1024;
                 so.ApplyModifiedPropertiesWithoutUndo();
                 EditorUtility.SetDirty(rp);
             }

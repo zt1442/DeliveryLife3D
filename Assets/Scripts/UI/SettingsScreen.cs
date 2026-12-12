@@ -40,6 +40,10 @@ namespace DeliveryLife
         public Text qualityText;
         public Text hintText;
 
+        [Header("Polish (builder sets): toggle track sprites")]
+        public Sprite toggleOnSprite;
+        public Sprite toggleOffSprite;
+
         private bool _loading;
 
         public override void Refresh()
@@ -60,6 +64,7 @@ namespace DeliveryLife
             if (reducedMotionToggle != null) reducedMotionToggle.isOn = data.reducedMotion;
             if (leftHandedToggle != null) leftHandedToggle.isOn = data.leftHanded;
             _loading = false;
+            ApplyToggleVisuals();
 
             RefreshValueLabels(data);
             SetText(qualityText, "Graphics: " + QualityLabel(data.graphicsQuality));
@@ -99,8 +104,36 @@ namespace DeliveryLife
         }
 
         /// <summary>Write + apply + persist after any control change.</summary>
+        /// <summary>Swap track sprite + slide knob for each toggle.
+        /// Builder authors track as targetGraphic, knob as Background/Knob child.</summary>
+        private void ApplyToggleVisuals()
+        {
+            ApplyToggleVisual(vibrationToggle);
+            ApplyToggleVisual(reducedMotionToggle);
+            ApplyToggleVisual(leftHandedToggle);
+        }
+
+        private void ApplyToggleVisual(Toggle toggle)
+        {
+            if (toggle == null) return;
+            Image track = toggle.targetGraphic as Image;
+            if (track != null)
+            {
+                Sprite sprite = toggle.isOn ? toggleOnSprite : toggleOffSprite;
+                if (sprite != null) { track.sprite = sprite; track.color = Color.white; }
+            }
+            Transform knobTransform = toggle.transform.Find("Background/Knob");
+            if (knobTransform != null)
+            {
+                RectTransform knob = knobTransform as RectTransform;
+                if (knob != null)
+                    knob.anchoredPosition = new Vector2(toggle.isOn ? 24f : -24f, 0f);
+            }
+        }
+
         private void ApplyAndSave()
         {
+            ApplyToggleVisuals();
             SaveData data = Data;
             if (data == null) return;
             RefreshValueLabels(data);

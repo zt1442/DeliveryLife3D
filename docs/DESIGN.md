@@ -6,7 +6,7 @@ Status key: Implemented = code + authored content present and validator/harness 
 |---|---|---|
 | Landscape offline single-player Unity URP, adult courier, bicycle start | Implemented | 1920x1080 scaler, landscape autorotate, blue-uniform courier + red bag + helmet |
 | Core loop receive→accept→collect→travel→deliver→reward→upgrade | Implemented | OrderManager state machine, phone/orders, GPS, settlement, shop |
-| One neighborhood district, modular roads/intersections/sidewalks, houses/apartments, 2 restaurants, shops, park, garage | Implemented | 16 intersections, 25 blocks, park+fountain, parking, garage, HQ; 7,318 scene objects |
+| One neighborhood district, modular roads/intersections/sidewalks, houses/apartments, 2 restaurants, shops, park, garage | Implemented | 16 intersections, 25 blocks, park+fountain, parking, garage, HQ; 8,744 scene objects (polished slice rebuild) |
 | Traffic lights coordinated mutually-exclusive phases + amber/all-red | Implemented | 8/2/1s cycle, phase offsets, harness mutual-exclusion test |
 | NPC cars lane-following, stop at red, spacing, yield, recovery | Implemented | 208-node right-hand lane graph, pooled, distant 5Hz; play-mode behavior UNVERIFIED |
 | Pedestrians sidewalks + crossings | Implemented | 8 sidewalk routes, curb wait at signals, pooled |
@@ -22,7 +22,7 @@ Status key: Implemented = code + authored content present and validator/harness 
 | Business HQ/employees/passive capped | Implemented | Hire cap by HQ level, 8h cap, gross/costs/net screen, harness cap test |
 | Drone management | Partial | Dispatch simulation, battery; player-flyable drone vehicle included |
 | Achievements/missions | Implemented | 14 achievements, 7 missions, grant-once |
-| 34 UI screens, palette, safe areas, persistent listeners | Implemented | Validator: 34 screens, 124 persistent listeners, no null fields |
+| 34 UI screens, palette, safe areas, persistent listeners | Implemented | Validator 61/61: 34 screens, persistent listeners, 100 UI sprites (95% images sprited, icons 261/261), contact_sheet_34.jpg inspected round 2 |
 | HUD minimap/GPS arrow/marker, touch + keyboard | Implemented | Heading-up minimap RT, joystick+buttons, WASD/Space/E/M/C/Esc |
 | Audio mixer groups, original cues, persisted volumes | Partial | Procedural original cues, 5 volume groups persisted; AudioMixer asset not authored (direct volumes) |
 | VFX pooled, reduced motion | Implemented | Confetti/coins/warning/dust/sparkle/ring pools |
@@ -31,8 +31,24 @@ Status key: Implemented = code + authored content present and validator/harness 
 | Accessibility: volumes, vibration, reduced shake/motion, sensitivity, left-handed, text+icons | Implemented | Settings screen; color-independent labels on warnings |
 | Optimization: pooling, LOD, static, shared materials, quality tiers, 30/60 FPS, <250MB | Implemented (targets UNVERIFIED on device) | Auto quality drop; device FPS/thermal UNVERIFIED |
 | Animation clips/IK/blend trees (25-40 clips full-game) | Partial | Procedural courier animation (idle/ride/pickup/handover/celebrate/blink); clip rig = expansion |
-| Full-game asset quantities (buildings/vehicles/icons/audio counts) | Expansion | GDD estimates, not MVP; current: 44 prefabs, 65 materials |
+| Full-game asset quantities (buildings/vehicles/icons/audio counts) | Expansion | GDD estimates, not MVP; current: 49 prefabs, 94 materials, 100 UI sprites |
 | Weather/day-night, rush hour, cloud save, monetization | Expansion | Not in MVP per GDD; monetization undecided, none implemented |
-| QA acceptance tests | Implemented | Harness 18/18, Validator 48/48; device/store checks UNVERIFIED |
+| QA acceptance tests | Implemented | Harness 63/63, Validator 61/61 (2026-12-12 slice verification); device/store checks UNVERIFIED |
 
 Gates: design approved (Harry GDD), implementation approved (Harry 2026-12-12), Visual Fidelity + Architecture: editor evidence above, final PASS pending Harry review/playtest; release approval pending Harry.
+
+## Polished vertical slice verification (2026-12-12)
+
+Harry rejected prototype quality; slice pass redesigned menu/HUD with
+custom sprite controls (100 sprites, 9-slice panels/pills), shaped-geometry
+courier/bicycle/buildings/props (MeshFactory), elevated follow camera
+(10.7m, pitch 36.7deg, FOV 52), road-based GPS ribbon+chevrons+beacon+
+minimap route dots, procedural music/SFX (62 cues), pooled VFX composites.
+Evidence: Logs/verify/ (validator 61/61, harness 63/63), Screenshots/
+feature set + screens/ (34) + contact_sheet_34.jpg inspected in 2
+render-compare-fix rounds, Screenshots/recording/gameplay_recording.mp4
+(14s edit-mode scripted drive; true PlayMode/device recording pending).
+Honest limits: courier animation procedural (not clip rig), only
+neighborhood geometry (5 districts = configs), customization visual swap
+limited, audio volumes direct (no authored AudioMixer asset), device
+FPS/touch/thermal UNVERIFIED until Harry tests APK.

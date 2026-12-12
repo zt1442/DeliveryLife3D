@@ -4,12 +4,29 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace DeliveryLife.EditorTools
 {
     public static partial class SceneBuilder
     {
         static readonly float[] Avenues = { -66f, -22f, 22f, 66f };
+
+        // Player spawn + menu/garage showcase focus. Tall dressing (trees,
+        // street lamps) is skipped inside this radius so the menu orbit
+        // (9m) and follow-camera start are never filled by a trunk/canopy
+        // (a TreePine at (29.3,-45.8) sat 5.1m from spawn and filled the
+        // right third of every menu/screen capture). Low props (planters,
+        // benches, bins, banner) stay; density elsewhere is unchanged.
+        static readonly Vector3 PlayerSpawnPos = new Vector3(24.5f, 0.6f, -44f);
+        const float SpawnClearRadius = 14f;
+
+        static bool InSpawnClearance(Vector3 worldPos)
+        {
+            float dx = worldPos.x - PlayerSpawnPos.x;
+            float dz = worldPos.z - PlayerSpawnPos.z;
+            return dx * dx + dz * dz < SpawnClearRadius * SpawnClearRadius;
+        }
         static readonly List<DeliveryPoint> restaurantPoints = new List<DeliveryPoint>();
         static readonly List<DeliveryPoint> customerPoints = new List<DeliveryPoint>();
         static readonly List<LaneNode> allLaneNodes = new List<LaneNode>();
@@ -36,6 +53,7 @@ namespace DeliveryLife.EditorTools
             BuildSidewalkRoutes(city.transform);
             BuildBoundary(city.transform);
             BuildDeliveryPoints(city.transform);
+            BuildSliceDressing(city.transform); // ART POLISH (Workstream B)
 
             var player = BuildPlayer();
             BuildCamerasAndLights(player.transform);
@@ -132,12 +150,14 @@ namespace DeliveryLife.EditorTools
                     bool nearCross = false;
                     foreach (float c in Avenues) if (Mathf.Abs(t - c) < 10f) nearCross = true;
                     if (nearCross) continue;
-                    var lamp = InstantiatePrefab("StreetLamp", props.transform,
-                        new Vector3(a + 7.4f, 0.18f, t), -90f);
-                    SetStatic(lamp);
-                    var lamp2 = InstantiatePrefab("StreetLamp", props.transform,
-                        new Vector3(t, 0.18f, a - 7.4f), 180f);
-                    SetStatic(lamp2);
+                    var lampPos = new Vector3(a + 7.4f, 0.18f, t);
+                    if (!InSpawnClearance(lampPos))
+                        SetStatic(InstantiatePrefab("StreetLamp", props.transform,
+                            lampPos, -90f));
+                    var lamp2Pos = new Vector3(t, 0.18f, a - 7.4f);
+                    if (!InSpawnClearance(lamp2Pos))
+                        SetStatic(InstantiatePrefab("StreetLamp", props.transform,
+                            lamp2Pos, 180f));
                 }
             }
         }
@@ -252,19 +272,28 @@ namespace DeliveryLife.EditorTools
                             if (i == 1 && j == 2 && a == 1 && b == 0) prefab = "Garage";
                             if (i == 2 && j == 1 && a == 0 && b == 1) prefab = "RestaurantPizza";
                             if (i == 3 && j == 3 && a == 1 && b == 1) prefab = "RestaurantBurger";
+                            // ART POLISH: hero customer house beside the first
+                            // customer point (Maria, x=15.5 sidewalk).
+                            if (i == 2 && j == 1 && a == 1 && b == 1) prefab = "CustomerHouse";
                             float rotY = (a == 0 ? 90f : -90f); // face nearest vertical avenue
                             if ((i + j + a + b) % 3 == 0) rotY = b == 0 ? 180f : 0f;
+                            // Hero fronts must face their delivery points:
+                            // restaurants face +Z (north sidewalk), the
+                            // customer house faces +X (avenue x=22).
+                            if (prefab == "RestaurantPizza" || prefab == "RestaurantBurger") rotY = 0f;
+                            if (prefab == "CustomerHouse") rotY = 90f;
                             var inst = InstantiatePrefab(prefab, block.transform,
                                 new Vector3(offs[a], 0.12f, offs[b]), rotY);
                             SetStatic(inst);
                         }
-                    // Corner trees / benches / bins.
-                    var tree = InstantiatePrefab("Tree", block.transform,
-                        new Vector3(x0 - cx + 2.2f, 0.12f, z0 - cz + 2.2f));
-                    SetStatic(tree);
-                    var tree2 = InstantiatePrefab("Tree", block.transform,
-                        new Vector3(x1 - cx - 2.2f, 0.12f, z1 - cz - 2.2f));
-                    SetStatic(tree2);
+                    // Corner trees / benches / bins (trees respect the
+                    // spawn clearance; world pos = block centre + local).
+                    var treeLocal = new Vector3(x0 - cx + 2.2f, 0.12f, z0 - cz + 2.2f);
+                    if (!InSpawnClearance(new Vector3(cx + treeLocal.x, 0f, cz + treeLocal.z)))
+                        SetStatic(InstantiatePrefab("Tree", block.transform, treeLocal));
+                    var tree2Local = new Vector3(x1 - cx - 2.2f, 0.12f, z1 - cz - 2.2f);
+                    if (!InSpawnClearance(new Vector3(cx + tree2Local.x, 0f, cz + tree2Local.z)))
+                        SetStatic(InstantiatePrefab("Tree", block.transform, tree2Local));
                     var bench = InstantiatePrefab("Bench", block.transform,
                         new Vector3(0f, 0.12f, z0 - cz + 1.6f), 0f);
                     SetStatic(bench);
@@ -282,11 +311,45 @@ namespace DeliveryLife.EditorTools
                 new Vector3(3f, 0.05f, 27f)));
             SetStatic(Box(block, "ParkPathEW", M("ParkPath"), new Vector3(0f, 0.15f, 0f),
                 new Vector3(27f, 0.05f, 3f)));
-            Cyl(block, "FountainBasin", M("Sidewalk"), new Vector3(0f, 0.45f, 0f), 3.2f, 0.9f,
-                default(Vector3), true);
-            Cyl(block, "FountainWater", M("Glass"), new Vector3(0f, 0.92f, 0f), 2.8f, 0.1f);
-            Cyl(block, "FountainPillar", M("Gray"), new Vector3(0f, 1.5f, 0f), 0.35f, 1.6f);
-            Sph(block, "FountainOrb", M("Glass"), new Vector3(0f, 2.6f, 0f), Vector3.one * 0.9f);
+            // ART POLISH: lathe fountain with rim, upper bowl and spouts.
+            Geo(block, "FountainBasin", MeshFactory.Lathe("fountainbasin", new[]
+            {
+                new Vector2(3.35f, 0f), new Vector2(3.3f, 0.35f), new Vector2(3.05f, 0.8f),
+                new Vector2(3.2f, 0.95f),
+            }, 30), M("PathStone"), Vector3.zero, default(Vector3), default(Vector3), true);
+            Geo(block, "FountainRim", MeshFactory.TorusX(3.12f, 0.14f, 36, 10), M("SoftWhite"),
+                new Vector3(0f, 0.95f, 0f), new Vector3(0f, 0f, 90f));
+            Geo(block, "FountainWater", MeshFactory.Disc(2.95f, 32), M("Water"),
+                new Vector3(0f, 0.88f, 0f), new Vector3(-90f, 0f, 0f),
+                default(Vector3), false, false);
+            Geo(block, "FountainPillar", MeshFactory.Lathe("fountainpillar", new[]
+            {
+                new Vector2(0.55f, 0f), new Vector2(0.34f, 0.3f), new Vector2(0.26f, 1.1f),
+                new Vector2(0.4f, 1.45f),
+            }, 18), M("PathStone"), new Vector3(0f, 0.8f, 0f));
+            Geo(block, "FountainBowl", MeshFactory.Lathe("fountainbowl", new[]
+            {
+                new Vector2(0.25f, 0f), new Vector2(1.05f, 0.18f), new Vector2(1.3f, 0.42f),
+            }, 24), M("SoftWhite"), new Vector3(0f, 2.15f, 0f));
+            Geo(block, "FountainBowlWater", MeshFactory.Disc(1.12f, 26), M("Water"),
+                new Vector3(0f, 2.5f, 0f), new Vector3(-90f, 0f, 0f),
+                default(Vector3), false, false);
+            Ell(block, "FountainOrb", M("Water"), new Vector3(0f, 2.95f, 0f),
+                new Vector3(0.34f, 0.42f, 0.34f));
+            var spouts = new MergeSet();
+            for (int i = 0; i < 6; i++)
+            {
+                float a = i / 6f * Mathf.PI * 2f;
+                Vector3 dir = new Vector3(Mathf.Sin(a), 0f, Mathf.Cos(a));
+                spouts.Add("Water", MeshFactory.Tube("fountainspout" + i, new[]
+                {
+                    dir * 0.25f + new Vector3(0f, 2.95f, 0f),
+                    dir * 1.05f + new Vector3(0f, 2.72f, 0f),
+                    dir * 1.55f + new Vector3(0f, 1.9f, 0f),
+                    dir * 1.85f + new Vector3(0f, 0.95f, 0f),
+                }, 0.045f, 0.06f, 8), Vector3.zero);
+            }
+            spouts.Build(block, "Fountain_spouts", false);
             for (int a = -1; a <= 1; a++)
                 for (int b = -1; b <= 1; b++)
                 {
@@ -339,12 +402,25 @@ namespace DeliveryLife.EditorTools
             var root = Empty(city, "Boundary");
             for (int s = -1; s <= 1; s += 2)
             {
-                var hedgeNS = Box(root.transform, "Hedge", M("LeafDark"),
-                    new Vector3(s * 94f, 1.1f, 0f), new Vector3(2f, 2.2f, 190f), 0f, true);
+                var hedgeNS = RBox(root.transform, "Hedge", M("Hedge"),
+                    new Vector3(s * 94f, 1.1f, 0f), new Vector3(2.2f, 2.2f, 190f), 0.95f,
+                    default(Vector3), true);
                 SetStatic(hedgeNS);
-                var hedgeEW = Box(root.transform, "Hedge", M("LeafDark"),
-                    new Vector3(0f, 1.1f, s * 94f), new Vector3(190f, 2.2f, 2f), 0f, true);
+                var hedgeEW = RBox(root.transform, "Hedge", M("Hedge"),
+                    new Vector3(0f, 1.1f, s * 94f), new Vector3(190f, 2.2f, 2.2f), 0.95f,
+                    default(Vector3), true);
                 SetStatic(hedgeEW);
+                // Tree row just inside the hedge softens the city edge.
+                for (float t = -84f; t <= 84f; t += 24f)
+                {
+                    string treeName = ((int)((t + 84f) / 24f) % 2 == 0) ? "Tree" : "TreePine";
+                    var edgeTree = InstantiatePrefab(treeName, root.transform,
+                        new Vector3(s * 90.5f, 0f, t), t * 3f);
+                    SetStatic(edgeTree);
+                    var edgeTree2 = InstantiatePrefab(treeName, root.transform,
+                        new Vector3(t, 0f, s * 90.5f), t * -2f);
+                    SetStatic(edgeTree2);
+                }
                 // Invisible safety walls just inside the hedge.
                 var wallNS = Empty(root.transform, "Wall", new Vector3(s * 92.5f, 2f, 0f));
                 var c1 = wallNS.AddComponent<BoxCollider>(); c1.size = new Vector3(1f, 6f, 190f);
@@ -574,7 +650,7 @@ namespace DeliveryLife.EditorTools
         // ---------------------------------------------------------- player / cameras
         static GameObject BuildPlayer()
         {
-            var player = Empty(null, "Player", new Vector3(24.5f, 0.6f, -44f));
+            var player = Empty(null, "Player", PlayerSpawnPos);
             player.tag = "Player";
             var rb = player.AddComponent<Rigidbody>();
             rb.mass = 90f;
@@ -594,7 +670,12 @@ namespace DeliveryLife.EditorTools
                 visual.name = t;
                 visual.SetActive(t == "Bicycle");
             }
-            var courier = InstantiatePrefab("Courier", player.transform, new Vector3(0f, 0.42f, -0.1f));
+            // Seated anchor: hips (Body at courier-local y=0.92) land on the
+            // bicycle saddle (y=1.0, z=-0.33) and shoulders come within arm
+            // reach of the grips (x=+-0.28, y=1.09, z=0.37); the old
+            // (0,0.2,-0.36) anchor put the grips ~0.69m from the shoulder,
+            // beyond the 0.56m arm, so hands could never reach the bars.
+            var courier = InstantiatePrefab("Courier", player.transform, new Vector3(0f, 0.08f, -0.28f));
             courier.name = "Courier";
             var courierAnim = courier.GetComponent<CourierAnimator>();
 
@@ -625,22 +706,49 @@ namespace DeliveryLife.EditorTools
             return player;
         }
 
+        // ---------------------------------------------------------- cameras / lighting
+        // ART POLISH (Workstream B): the old setup left the menu backdrop
+        // dark/backlit — flat ambient is ignored by URP, the procedural sky
+        // ground colour was near-black and there was no post volume. Now:
+        // warm high sun from the south-west (camera looks north, so the
+        // faces it sees are lit), skybox ambient with a bright warm ground
+        // bounce, gentle fog, closer default camera framing, and a global
+        // URP post volume (warm colour grade, subtle bloom/vignette).
         static void BuildCamerasAndLights(Transform player)
         {
-            var rig = Empty(null, "CameraRig", player.position + new Vector3(0f, 14f, -13f));
+            var rig = Empty(null, "CameraRig", player.position + new Vector3(0f, 6.4f, -8.6f));
             var cam = rig.AddComponent<Camera>();
             cam.tag = "MainCamera";
-            cam.fieldOfView = 55f;
+            cam.fieldOfView = 52f;
             cam.nearClipPlane = 0.3f;
-            cam.farClipPlane = 320f;
+            cam.farClipPlane = 340f;
             cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = Palette.Hex("#A8D8F0");
+            cam.backgroundColor = Palette.Hex("#9FD2F2");
             cam.cullingMask = ~(1 << MinimapLayer);
             var listener = rig.AddComponent<AudioListener>();
             var cameraRig = rig.AddComponent<CameraRig>();
             cameraRig.target = player;
             cameraRig.vehicle = vehicleController;
-            rig.transform.LookAt(player.position + Vector3.up * 1.2f);
+            // Framing per Workstream C spec (validator-asserted): offset
+            // (0,6.4,-8.6) = 10.7m / 36.6deg pitch, FOV 52 — courier+bike
+            // ~1.9x larger than the old (0,14,-13) framing.
+            cameraRig.offset = new Vector3(0f, 6.4f, -8.6f);
+            cameraRig.lookOffset = new Vector3(0f, 1.15f, 0f);
+            cameraRig.baseFieldOfView = 52f;
+            rig.transform.LookAt(player.position + Vector3.up * 1.15f);
+            // Menu/garage showcase focus (private serialized fields on
+            // CameraRig): orbit the courier+bike at spawn, where the slice
+            // dressing + banner form the backdrop. MainMenuScreen's
+            // backdropRoot/courierShowcaseRoot are UI-side (Workstream A);
+            // the 3D side is this focus + SetMenuShowcase().
+            var rigSo = new SerializedObject(cameraRig);
+            var menuFocus = rigSo.FindProperty("menuFocus");
+            if (menuFocus != null) menuFocus.objectReferenceValue = player;
+            var garageFocus = rigSo.FindProperty("garageFocus");
+            if (garageFocus != null) garageFocus.objectReferenceValue = player;
+            rigSo.ApplyModifiedPropertiesWithoutUndo();
+            var camData = cam.GetUniversalAdditionalCameraData();
+            if (camData != null) camData.renderPostProcessing = true;
 
             // Minimap camera: heading-up, child of player, renders to MinimapRT.
             var mini = Empty(player, "MinimapCamera", new Vector3(0f, 70f, 0f));
@@ -656,41 +764,40 @@ namespace DeliveryLife.EditorTools
             miniCam.cullingMask = ~(1 << 5); // everything except UI layer
 
             var sun = Empty(null, "Directional Light", new Vector3(0f, 40f, 0f));
-            // Sun from the south-west so the default north-facing gameplay
-            // camera and menu backdrop see lit faces.
-            sun.transform.rotation = Quaternion.Euler(50f, 35f, 0f);
+            // Warm sun high in the south-west: gameplay/menu camera looks
+            // north (+Z), so south and west faces — the ones it sees — are
+            // sunlit, with short soft shadows falling away from camera.
+            sun.transform.rotation = Quaternion.Euler(55f, 32f, 0f);
             var light = sun.AddComponent<Light>();
             light.type = LightType.Directional;
-            light.color = new Color(1f, 0.96f, 0.88f);
-            light.intensity = 2.4f;
+            light.color = new Color(1f, 0.95f, 0.85f);
+            light.intensity = 2.7f;
             light.shadows = LightShadows.Soft;
-            light.shadowStrength = 0.75f;
-            // Large city + far overview camera: generous bias avoids
-            // whole-scene shadow acne at distance.
-            light.shadowBias = 0.15f;
-            light.shadowNormalBias = 2.5f;
+            light.shadowStrength = 0.62f;
+            light.shadowBias = 0.06f;
+            light.shadowNormalBias = 1.0f;
             light.shadowNearPlane = 1f;
 
-            // Flat ambient: URP ignores Trilight without a skybox, which left
-            // backlit faces near-black in overview shots.
-            RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.72f, 0.80f, 0.90f);
-            RenderSettings.ambientIntensity = 1f;
+            // Skybox ambient (URP ignores flat/trilight without a skybox):
+            // bright sky + warm green ground bounce keeps shaded faces
+            // saturated instead of near-black.
+            RenderSettings.ambientMode = AmbientMode.Skybox;
+            RenderSettings.ambientIntensity = 1.25f;
+            RenderSettings.reflectionIntensity = 0.55f;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = Palette.Hex("#C4E2F2");
-            RenderSettings.fogStartDistance = 170f;
-            RenderSettings.fogEndDistance = 460f;
-            // Procedural skybox also drives URP ambient (flat/trilight are
-            // ignored by URP without one, leaving backlit faces black).
+            RenderSettings.fogColor = Palette.Hex("#CDE8F5");
+            RenderSettings.fogStartDistance = 150f;
+            RenderSettings.fogEndDistance = 420f;
             var skyShader = Shader.Find("Skybox/Procedural");
             if (skyShader != null)
             {
                 var sky = new Material(skyShader) { name = "SkyboxMat" };
-                sky.SetColor("_SkyTint", Palette.Hex("#3D7BD6"));
-                sky.SetColor("_GroundColor", Palette.Hex("#6A7A8A"));
-                sky.SetFloat("_Exposure", 1.0f);
-                sky.SetFloat("_AtmosphereThickness", 0.45f);
+                sky.SetColor("_SkyTint", Palette.Hex("#4A90D9"));
+                sky.SetColor("_GroundColor", Palette.Hex("#8A9A7A"));
+                sky.SetFloat("_Exposure", 1.15f);
+                sky.SetFloat("_AtmosphereThickness", 0.55f);
+                sky.SetFloat("_SunSize", 0.045f);
                 AssetDatabase.CreateAsset(sky, "Assets/Materials/SkyboxMat.mat");
                 RenderSettings.skybox = sky;
                 cam.clearFlags = CameraClearFlags.Skybox;
@@ -698,11 +805,193 @@ namespace DeliveryLife.EditorTools
             else
             {
                 RenderSettings.skybox = null;
+                RenderSettings.ambientMode = AmbientMode.Flat;
+                RenderSettings.ambientLight = new Color(0.75f, 0.82f, 0.92f);
             }
+
+            BuildArtVolume();
 
             var eventSystem = Empty(null, "EventSystem");
             eventSystem.AddComponent<EventSystem>();
             eventSystem.AddComponent<StandaloneInputModule>();
+        }
+
+        /// <summary>
+        /// Global URP post volume authored in code: warm colour grade,
+        /// high-threshold bloom (only emissive signs/lamps glow), subtle
+        /// vignette, neutral tonemapping. Profile saved as an asset.
+        /// </summary>
+        static void BuildArtVolume()
+        {
+            const string profilePath = "Assets/Settings/ArtVolumeProfile.asset";
+            if (AssetDatabase.LoadAssetAtPath<VolumeProfile>(profilePath) != null)
+                AssetDatabase.DeleteAsset(profilePath);
+            var profile = ScriptableObject.CreateInstance<VolumeProfile>();
+            profile.name = "ArtVolumeProfile";
+
+            var color = profile.Add<ColorAdjustments>(true);
+            color.postExposure.overrideState = true;
+            color.postExposure.value = 0.22f;
+            color.contrast.overrideState = true;
+            color.contrast.value = 10f;
+            color.saturation.overrideState = true;
+            color.saturation.value = 16f;
+            color.colorFilter.overrideState = true;
+            color.colorFilter.value = new Color(1f, 0.985f, 0.94f);
+
+            var whiteBalance = profile.Add<WhiteBalance>(true);
+            whiteBalance.temperature.overrideState = true;
+            whiteBalance.temperature.value = 6f;
+            whiteBalance.tint.overrideState = true;
+            whiteBalance.tint.value = 2f;
+
+            var bloom = profile.Add<Bloom>(true);
+            bloom.threshold.overrideState = true;
+            bloom.threshold.value = 1.05f;
+            bloom.intensity.overrideState = true;
+            bloom.intensity.value = 0.32f;
+            bloom.scatter.overrideState = true;
+            bloom.scatter.value = 0.65f;
+
+            var vignette = profile.Add<Vignette>(true);
+            vignette.intensity.overrideState = true;
+            vignette.intensity.value = 0.16f;
+            vignette.smoothness.overrideState = true;
+            vignette.smoothness.value = 0.45f;
+
+            var tonemapping = profile.Add<Tonemapping>(true);
+            tonemapping.mode.overrideState = true;
+            tonemapping.mode.value = TonemappingMode.Neutral;
+
+            AssetDatabase.CreateAsset(profile, profilePath);
+
+            var volumeGo = Empty(null, "ArtVolume");
+            var volume = volumeGo.AddComponent<Volume>();
+            volume.isGlobal = true;
+            volume.priority = 2f;
+            volume.weight = 1f;
+            volume.sharedProfile = profile; // validator reads sharedProfile
+            volume.profile = profile;
+        }
+
+        // ---------------------------------------------------------- slice dressing
+        /// <summary>
+        /// ART POLISH: extra density in the vertical-slice neighbourhood
+        /// (spawn avenue x=22, Pizza Palace, first customer): bike lane,
+        /// manholes, planters/trees/benches/bins/hydrants on sidewalks,
+        /// banner across the avenue. All static, shared materials; props
+        /// sit on sidewalk outer edges so lanes/sidewalk routes stay clear.
+        /// </summary>
+        static void BuildSliceDressing(Transform city)
+        {
+            var root = Empty(city, "SliceDressing");
+
+            // Bike lane along the spawn avenue (player spawns on it).
+            SetStatic(Box(root.transform, "BikeLane", M("BikeLane"),
+                new Vector3(25.7f, 0.075f, -44f), new Vector3(1.7f, 0.03f, 44f)));
+            SetStatic(Box(root.transform, "BikeLaneEdge", M("Crosswalk"),
+                new Vector3(24.8f, 0.08f, -44f), new Vector3(0.14f, 0.03f, 44f)));
+            var bikeMarks = new MergeSet();
+            for (float z = -62f; z <= -26f; z += 9f)
+            {
+                bikeMarks.Add("Crosswalk", MeshFactory.Ring(0.16f, 0.24f, 18),
+                    new Vector3(25.45f, 0.1f, z), new Vector3(-90f, 0f, 0f));
+                bikeMarks.Add("Crosswalk", MeshFactory.Ring(0.16f, 0.24f, 18),
+                    new Vector3(26.0f, 0.1f, z), new Vector3(-90f, 0f, 0f));
+                bikeMarks.AddBox("Crosswalk", new Vector3(25.72f, 0.1f, z + 0.28f),
+                    new Vector3(0.5f, 0.02f, 0.09f), 0.03f, new Vector3(0f, -24f, 0f));
+            }
+            bikeMarks.Build(root.transform, "Slice_bikemarks", false);
+
+            // Manholes + drain grates merged citywide along avenues.
+            var manholes = new MergeSet();
+            foreach (float a in Avenues)
+                for (float t = -80f; t <= 80f; t += 22f)
+                {
+                    manholes.Add("DarkGray", MeshFactory.Disc(0.55f, 20),
+                        new Vector3(a - 3.4f, 0.075f, t), new Vector3(-90f, 0f, 0f));
+                    manholes.Add("ChromeDark", MeshFactory.Ring(0.38f, 0.5f, 20),
+                        new Vector3(a - 3.4f, 0.085f, t), new Vector3(-90f, 0f, 0f));
+                    manholes.AddBox("GripBlack", new Vector3(a + 4.7f, 0.07f, t + 8f),
+                        new Vector3(0.5f, 0.03f, 1.1f), 0.02f);
+                }
+            manholes.Build(root.transform, "Slice_manholes", false);
+
+            // Sidewalk props along the slice avenue, both sides.
+            string[] cycle = { "Planter", "Bench", "TrashBin", "FlowerBed", "Hydrant", "Bush" };
+            int idx = 0;
+            for (float z = -62f; z <= -24f; z += 6.5f)
+            {
+                string prefab = cycle[idx % cycle.Length];
+                var east = InstantiatePrefab(prefab, root.transform,
+                    new Vector3(29.2f, 0.18f, z), -90f);
+                SetStatic(east);
+                string prefab2 = cycle[(idx + 3) % cycle.Length];
+                var west = InstantiatePrefab(prefab2, root.transform,
+                    new Vector3(14.8f, 0.18f, z + 3.2f), 90f);
+                SetStatic(west);
+                if (idx % 2 == 0)
+                {
+                    // Skip trees inside the spawn clearance: the pines at
+                    // z=-45.8 / tree at z=-32.8 (x=29.3) blocked the menu
+                    // orbit + follow camera; the z=-58.8 tree stays.
+                    var treePos = new Vector3(29.3f, 0.18f, z + 3.2f);
+                    if (!InSpawnClearance(treePos))
+                        SetStatic(InstantiatePrefab(idx % 4 == 0 ? "Tree" : "TreePine",
+                            root.transform, treePos, z * 7f));
+                }
+                idx++;
+            }
+            // Extra dressing around Pizza Palace front (z=-30 sidewalk)
+            // and the customer house gate (x=14 sidewalk).
+            var sign1 = InstantiatePrefab("SignPost", root.transform,
+                new Vector3(-13.5f, 0.18f, -28.5f), 0f);
+            SetStatic(sign1);
+            var planter1 = InstantiatePrefab("Planter", root.transform,
+                new Vector3(-1.5f, 0.18f, -28.6f), 0f);
+            SetStatic(planter1);
+            var planter2 = InstantiatePrefab("Planter", root.transform,
+                new Vector3(-12.5f, 0.18f, -28.6f), 0f);
+            SetStatic(planter2);
+            var bench1 = InstantiatePrefab("Bench", root.transform,
+                new Vector3(14.8f, 0.18f, -37f), 90f);
+            SetStatic(bench1);
+            var bed1 = InstantiatePrefab("FlowerBed", root.transform,
+                new Vector3(14.8f, 0.18f, -51f), 90f);
+            SetStatic(bed1);
+
+            // Banner across the avenue above the spawn point.
+            var banner = Empty(root.transform, "Banner", new Vector3(22f, 0f, -44f));
+            for (int s = -1; s <= 1; s += 2)
+                Geo(banner.transform, "BannerPole",
+                    MeshFactory.TaperedY("bannerpole", 0.09f, 0.07f, 7.2f, 10),
+                    M("DarkGray"), new Vector3(s * 8.2f, 0f, 0f),
+                    default(Vector3), default(Vector3), true);
+            var ropePts = new Vector3[9];
+            for (int i = 0; i < 9; i++)
+            {
+                float t = i / 8f;
+                ropePts[i] = new Vector3(Mathf.Lerp(-8.2f, 8.2f, t),
+                    7.1f - Mathf.Sin(t * Mathf.PI) * 0.8f, 0f);
+            }
+            TubeGeo(banner.transform, "BannerRope", M("GripBlack"), "bannerrope",
+                ropePts, 0.025f, 0.025f, 6);
+            var flags = new MergeSet();
+            string[] flagMats = { "Warning", "Gold", "Success", "Primary", "FlowerPink", "Teal" };
+            for (int i = 0; i < 15; i++)
+            {
+                float t = (i + 0.5f) / 15f;
+                float x = Mathf.Lerp(-8.2f, 8.2f, t);
+                float y = 7.1f - Mathf.Sin(t * Mathf.PI) * 0.8f;
+                flags.Add(flagMats[i % flagMats.Length],
+                    MeshFactory.Extrude("bannerflag", new[]
+                    {
+                        new Vector2(-0.34f, 0f), new Vector2(0.34f, 0f), new Vector2(0f, -0.78f),
+                    }, 0.04f),
+                    new Vector3(x, y, 0f), new Vector3(0f, (i % 3 - 1) * 14f, 0f));
+            }
+            flags.Build(banner.transform, "Slice_bannerflags", false);
+            SetStatic(banner);
         }
 
         // ---------------------------------------------------------- services

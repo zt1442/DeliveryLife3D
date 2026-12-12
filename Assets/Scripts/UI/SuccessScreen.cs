@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -18,6 +19,13 @@ namespace DeliveryLife
         public Text xpText;
         public Text cashText;
         public Text hintText;
+
+        [Header("Polish (builder sets)")]
+        public Image star1;
+        public Image star2;
+        public Image star3;
+
+        private Coroutine _celebration;
 
         public override void Refresh()
         {
@@ -56,6 +64,60 @@ namespace DeliveryLife
             }
             SetText(cashText, "Cash: " + Money(data != null ? data.cash : 0));
             SetText(hintText, "New orders arrive on your phone.");
+            PlayCelebration(settlement);
+        }
+
+        /// <summary>Stars pop in staggered; net payout counts up.
+        /// Rating: 1 base +1 on-time +1 clean (no fines).</summary>
+        private void PlayCelebration(SettlementResult settlement)
+        {
+            int stars = 1;
+            if (settlement != null && settlement.onTime) stars++;
+            if (settlement != null && settlement.cleanBonus > 0) stars++;
+            int payout = settlement != null ? settlement.netPayout : 0;
+            if (_celebration != null) StopCoroutine(_celebration);
+            if (!gameObject.activeInHierarchy || UiMotion.ReducedMotion)
+            {
+                ApplyStars(stars, 1f);
+                SetText(netPayoutText, "You earned " + Money(payout));
+                return;
+            }
+            _celebration = StartCoroutine(CelebrationRoutine(stars, payout));
+        }
+
+        private void ApplyStars(int earned, float pop)
+        {
+            Image[] all = { star1, star2, star3 };
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i] == null) continue;
+                bool lit = i < earned;
+                all[i].color = lit ? Palette.Gold : new Color(0.78f, 0.82f, 0.88f, 0.55f);
+                float scale = lit ? pop : 0.82f;
+                all[i].rectTransform.localScale = new Vector3(scale, scale, 1f);
+            }
+        }
+
+        private IEnumerator CelebrationRoutine(int stars, int payout)
+        {
+            ApplyStars(0, 0.6f);
+            float elapsed = 0f;
+            const float duration = 0.9f;
+            while (elapsed < duration)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                int lit = Mathf.Clamp(Mathf.FloorToInt(elapsed / 0.22f), 0, stars);
+                float pop = UiMotion.EaseOutBack(Mathf.Clamp01(
+                    (elapsed - 0.22f * Mathf.Max(0, lit - 1)) / 0.3f));
+                ApplyStars(lit, Mathf.Max(0.6f, pop));
+                int shown = Mathf.RoundToInt(payout *
+                    UiMotion.EaseOutCubic(elapsed / duration));
+                SetText(netPayoutText, "You earned " + Money(shown));
+                yield return null;
+            }
+            ApplyStars(stars, 1f);
+            SetText(netPayoutText, "You earned " + Money(payout));
+            _celebration = null;
         }
 
         internal static string ItemizedFines(List<ViolationRecord> fines)

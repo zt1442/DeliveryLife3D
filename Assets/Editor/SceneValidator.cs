@@ -8,6 +8,17 @@ using UnityEngine.UI;
 
 namespace DeliveryLife.EditorTools
 {
+    /// <summary>
+    /// Scene validation. INTEGRATION ENTRY POINT (exact):
+    ///   -executeMethod DeliveryLife.EditorTools.SceneValidator.Validate
+    /// Exit code 0 = pass, 1 = fail (batchmode). Menu: "Delivery Life/
+    /// Validate Scene". Polished-slice checks include UI sprite
+    /// assignment, courier rig/animator, GPS components + beacon,
+    /// camera framing, directional/ambient lighting, URP Volume with
+    /// profile, and missing scripts/materials. NOTE: sprite-assignment
+    /// and Volume checks will FAIL until SceneBuilder rebuilds the scene
+    /// with the new UI sprites and a Global Volume — that is intentional.
+    /// </summary>
     public static class SceneValidator
     {
         static int passed, failed;
@@ -207,6 +218,108 @@ namespace DeliveryLife.EditorTools
                     foreach (var comp in go.GetComponents<Component>())
                         if (comp == null) missingScripts++;
                 Check(missingScripts == 0, "no missing scripts (" + missingScripts + ")");
+
+                // ---- Polished-slice additions ----
+                // UI sprites: assets exist and are actually assigned.
+                int spriteAssets = AssetDatabase.FindAssets("t:Sprite",
+                    new[] { "Assets/UI/Sprites" }).Length;
+                Check(spriteAssets >= 20, "UI sprite assets authored (" + spriteAssets + ")");
+                var images = FindAll<Image>();
+                int imagesWithSprite = 0, iconImages = 0, iconsWithSprite = 0;
+                foreach (var image in images)
+                {
+                    if (image.sprite != null) imagesWithSprite++;
+                    if (image.gameObject.name.IndexOf("Icon",
+                            StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        iconImages++;
+                        if (image.sprite != null) iconsWithSprite++;
+                    }
+                }
+                float spriteRatio = images.Length > 0
+                    ? imagesWithSprite / (float)images.Length : 0f;
+                Check(images.Length == 0 || spriteRatio >= 0.5f,
+                    "UI images use assigned sprites (" + imagesWithSprite + "/"
+                    + images.Length + " = " + spriteRatio.ToString("0.00") + ")");
+                Check(iconImages == 0 || iconsWithSprite == iconImages,
+                    "icon images have sprites (" + iconsWithSprite + "/" + iconImages + ")");
+
+                // Courier rig: procedural CourierAnimator bones, or Animator.
+                var couriers = FindAll<CourierAnimator>();
+                bool rigComplete = couriers.Length > 0
+                    && couriers[0].body != null && couriers[0].head != null
+                    && couriers[0].armL != null && couriers[0].armR != null
+                    && couriers[0].legL != null && couriers[0].legR != null;
+                var animators = FindAll<Animator>();
+                int animatorControllers = 0;
+                foreach (var animator in animators)
+                    if (animator.runtimeAnimatorController != null) animatorControllers++;
+                int skinned = FindAll<SkinnedMeshRenderer>().Length;
+                Check(rigComplete || animatorControllers > 0,
+                    "courier rig complete (procedural=" + rigComplete
+                    + " animators=" + animators.Length
+                    + " controllers=" + animatorControllers
+                    + " skinned=" + skinned + ")");
+
+                // GPS components fully wired for road routing.
+                var gpsGuides = FindAll<GpsGuide>();
+                var gps = gpsGuides.Length > 0 ? gpsGuides[0] : null;
+                Check(gps != null && gps.player != null && gps.orders != null
+                    && gps.arrow != null && gps.routeLine != null
+                    && gps.destinationMarker != null,
+                    "GPS components wired (player/orders/arrow/line/marker)");
+                Check(gps != null && gps.routeLine != null
+                    && gps.routeLine.sharedMaterial != null,
+                    "GPS route line material assigned");
+                Transform markerRoot = gps != null && gps.destinationMarker != null
+                    ? gps.destinationMarker.transform : null;
+                Check(markerRoot != null && markerRoot.Find("Beam") != null
+                    && markerRoot.Find("Ring") != null && markerRoot.Find("Orb") != null,
+                    "destination beacon Beam/Ring/Orb present");
+                Check(nodes.Length >= 150,
+                    "lane graph sized for GPS routing (" + nodes.Length + " nodes)");
+
+                // Camera framing spec (courier large in frame).
+                var rigs = FindAll<CameraRig>();
+                string framingDetail = "no rig";
+                bool framingOk = rigs.Length > 0
+                    && rigs[0].IsFramingWithinSpec(out framingDetail);
+                Check(framingOk, "camera framing spec (" + framingDetail + ")");
+
+                // Lighting + post-processing volume.
+                int directional = 0;
+                foreach (var light in FindAll<Light>())
+                    if (light.type == LightType.Directional && light.intensity > 0f)
+                        directional++;
+                Check(directional >= 1, "directional light present (" + directional + ")");
+                Check(RenderSettings.skybox != null
+                    || RenderSettings.ambientLight.maxColorComponent > 0.05f,
+                    "ambient/skybox lighting present");
+                int volumes = 0, volumesWithProfile = 0;
+                foreach (var behaviour in FindAll<MonoBehaviour>())
+                {
+                    if (behaviour.GetType().Name != "Volume") continue;
+                    volumes++;
+                    var profileField = behaviour.GetType().GetField("sharedProfile")
+                        ?? behaviour.GetType().GetField("profile");
+                    if (profileField != null
+                        && profileField.GetValue(behaviour) != null)
+                        volumesWithProfile++;
+                }
+                Check(volumes >= 1 && volumesWithProfile >= 1,
+                    "URP Volume with profile present (volumes=" + volumes
+                    + " withProfile=" + volumesWithProfile + ")");
+
+                // No missing materials on any renderer.
+                int missingMaterials = 0, rendererCount = 0;
+                foreach (var renderer in FindAll<Renderer>())
+                {
+                    rendererCount++;
+                    if (renderer.sharedMaterial == null) missingMaterials++;
+                }
+                Check(missingMaterials == 0,
+                    "no missing materials (" + missingMaterials + "/"
+                    + rendererCount + " renderers)");
 
                 int totalObjects = UnityEngine.Object.FindObjectsByType<GameObject>(
                     FindObjectsInactive.Include, FindObjectsSortMode.None).Length;
