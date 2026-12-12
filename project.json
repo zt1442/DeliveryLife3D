@@ -1,0 +1,38 @@
+{
+  "name": "Delivery Life 3D",
+  "platform": "unity",
+  "engine": "Unity 6000.0.85f2 LTS, URP 17.0.4",
+  "company": "Giggle Galaxy",
+  "bundleId": "com.gigglegalaxy.deliverylife3d",
+  "orientation": "landscape",
+  "gdd": "Delivery_Life_3D_GDD_v0.2.pdf (supplement takes precedence)",
+  "gates": {
+    "design": {
+      "status": "approved",
+      "by": "Harry (supplied GDD v0.2)",
+      "date": "2026-12-12"
+    },
+    "implementation": {
+      "status": "approved",
+      "by": "Harry",
+      "date": "2026-12-12",
+      "note": "Create all requirements in GDD, full optimize"
+    },
+    "visualFidelity": {
+      "status": "PASS_WITH_LIMITS",
+      "note": "Editor screenshots + WebGL menu playtest inspected; city overview dark/backlit, gameplay beyond menu unverified"
+    },
+    "architecture": {
+      "status": "PASS",
+      "note": "Validator 48/48, Harness 18/18, authored scene/prefabs, persistent listeners"
+    },
+    "release": {
+      "status": null,
+      "note": "No upload/publish without Harry approval"
+    }
+  },
+  "builds": {
+    "webgl": "Builds/WebGL 15,590,869 bytes, ZIP ../DeliveryLife3D-WebGL.zip 15,272,039 bytes, not uploaded",
+    "android": "PENDING - Gradle/Java proxy failure in VM, no APK"
+  }
+}
