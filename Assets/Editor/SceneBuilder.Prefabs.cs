@@ -21,8 +21,10 @@ namespace DeliveryLife.EditorTools
         {
             MeshFactory.ResetForBuild();
             BuildArtMaterials();
+            BuildEnvironmentMaterials(); // ENVIRONMENT: facade detail needs these
             BuildBuildingPrefabs();
             BuildPropPrefabs();
+            BuildEnvironmentPrefabs(); // ENVIRONMENT: Kenney CC0 + authored props
             BuildCharacterPrefabs();
             BuildVehiclePrefabs();
             BuildPackageAndMarkerPrefabs();
@@ -263,6 +265,8 @@ namespace DeliveryLife.EditorTools
             }
             RBox(l0, "Canopy", M(roofMat), new Vector3(0f, 2.95f, fz + 0.55f),
                 new Vector3(2.6f, 0.16f, 1.3f), 0.07f, new Vector3(10f, 0f, 0f));
+            // ENVIRONMENT: AC/shutters/awnings/drainpipes/roof clutter.
+            AddFacadeDetail(merge, w, h, d, floors, cols, seed, balconies);
             merge.Build(l0, name + "_detail");
 
             // LOD1: silhouette + dark window planes.

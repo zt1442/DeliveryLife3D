@@ -207,6 +207,7 @@ namespace DeliveryLife.EditorTools
 
                 // ---------- vehicle movement sim ----------
                 VehicleMovementSim();
+                JoystickMovementSim();
 
                 // ---------- order flow: pickup/handover/expiry/pause ----------
                 var orders = Make<OrderManager>("Orders");
@@ -392,6 +393,130 @@ namespace DeliveryLife.EditorTools
             Check(vehicle.ForwardSpeedMs < -0.5f && vehicle.ForwardSpeedMs >= -3.5f,
                 "reverse capped (speed " + vehicle.ForwardSpeedMs.ToString("0.0") + " m/s)");
             vehicle.SetInputs(0f, 0f, true);
+        }
+
+        /// <summary>
+        /// Joystick-only driving regression (Harry: "Cycle can't be move
+        /// by a joystick"). Simulates a held stick vector through the real
+        /// path VirtualJoystick.ApplyVector -> InputReader joystick
+        /// channel -> StepInput arbitration/smoothing ->
+        /// VehicleController.SetInputs/FixedUpdate, and asserts the
+        /// bicycle displaces and changes heading with no Gas button.
+        /// Also covers: Gas release must not clobber a held stick, Brake
+        /// button overrides, stick down = capped reverse, Gas alone
+        /// still drives after the stick is released, left stick = left
+        /// yaw. Heading is integrated from YawRateDegPerSec because
+        /// MoveRotation does not apply to the transform in edit mode.
+        /// </summary>
+        static void JoystickMovementSim()
+        {
+            var vehicle = Make<VehicleController>("JoystickVehicle");
+            var rb = vehicle.gameObject.AddComponent<Rigidbody>();
+            vehicle.gameObject.AddComponent<CapsuleCollider>();
+            vehicle.rb = rb;
+            var bike = ScriptableObject.CreateInstance<VehicleConfig>();
+            bike.type = VehicleType.Bicycle;
+            bike.displayName = "Bicycle";
+            bike.maxSpeed = 7f; bike.acceleration = 4f;
+            bike.brakeForce = 8f; bike.turnSpeed = 95f;
+            vehicle.vehicles = new List<VehicleConfig> { bike };
+            vehicle.SetVehicle(VehicleType.Bicycle);
+
+            var reader = Make<InputReader>("JoystickInput");
+            reader.vehicle = vehicle;
+            reader.inputEnabled = true;
+            var stick = Make<VirtualJoystick>("Joystick");
+            stick.input = reader;
+            stick.controlsSteer = true;
+            stick.controlsThrottle = true;
+
+            var fixedUpdate = typeof(VehicleController).GetMethod("FixedUpdate",
+                BindingFlags.NonPublic | BindingFlags.Instance);
+            float dt = Time.fixedDeltaTime > 0f ? Time.fixedDeltaTime : 0.02f;
+
+            // Held stick up+right, no Gas: pedal forward and steer.
+            stick.ApplyVector(new Vector2(0.6f, 1f));
+            Vector3 simPos = Vector3.zero;
+            float headingDeg = 0f;
+            for (int i = 0; i < 150; i++)
+            {
+                reader.StepInput(dt, 0f, 0f, false);
+                fixedUpdate.Invoke(vehicle, null);
+                simPos += rb.linearVelocity * dt;
+                headingDeg += vehicle.YawRateDegPerSec * dt;
+            }
+            Check(reader.Throttle > 0.9f && vehicle.throttleInput > 0.9f,
+                "joystick up alone gives full throttle (reader "
+                + reader.Throttle.ToString("0.00") + ")");
+            Check(vehicle.ForwardSpeedMs > 3f && simPos.magnitude > 4f,
+                "joystick alone moves bicycle (speed "
+                + vehicle.ForwardSpeedMs.ToString("0.0") + " m/s, travelled "
+                + simPos.magnitude.ToString("0.0") + " m sim)");
+            Check(headingDeg > 10f,
+                "joystick right changes heading (+" + headingDeg.ToString("0")
+                + " deg sim)");
+
+            // Regression: pressing then releasing Gas (or sliding off it)
+            // must not zero the still-held joystick.
+            reader.SetTouchThrottle(1f);
+            reader.SetTouchThrottle(0f);
+            for (int i = 0; i < 30; i++)
+            {
+                reader.StepInput(dt, 0f, 0f, false);
+                fixedUpdate.Invoke(vehicle, null);
+            }
+            Check(reader.Throttle > 0.9f && vehicle.ForwardSpeedMs > 3f,
+                "Gas release does not clobber held joystick (throttle "
+                + reader.Throttle.ToString("0.00") + ")");
+
+            // Brake button overrides the held stick.
+            reader.SetTouchBrake(true);
+            for (int i = 0; i < 150 && !vehicle.IsStopped; i++)
+            {
+                reader.StepInput(dt, 0f, 0f, false);
+                fixedUpdate.Invoke(vehicle, null);
+            }
+            Check(vehicle.IsStopped,
+                "Brake button stops bicycle despite held joystick (speed "
+                + vehicle.SpeedMs.ToString("0.00") + " m/s)");
+            reader.SetTouchBrake(false);
+
+            // Stick down: brake/reverse, capped slow.
+            stick.ApplyVector(new Vector2(0f, -1f));
+            for (int i = 0; i < 200; i++)
+            {
+                reader.StepInput(dt, 0f, 0f, false);
+                fixedUpdate.Invoke(vehicle, null);
+            }
+            Check(vehicle.ForwardSpeedMs < -0.5f
+                && vehicle.ForwardSpeedMs >= -3.5f,
+                "joystick down reverses slowly (speed "
+                + vehicle.ForwardSpeedMs.ToString("0.0") + " m/s)");
+
+            // Stick released, Gas alone still drives; then left stick
+            // yaws left.
+            stick.ApplyVector(Vector2.zero);
+            reader.SetTouchThrottle(1f);
+            for (int i = 0; i < 150; i++)
+            {
+                reader.StepInput(dt, 0f, 0f, false);
+                fixedUpdate.Invoke(vehicle, null);
+            }
+            Check(vehicle.ForwardSpeedMs > 2f,
+                "Gas button alone still drives (speed "
+                + vehicle.ForwardSpeedMs.ToString("0.0") + " m/s)");
+            reader.SetTouchThrottle(0f);
+            stick.ApplyVector(new Vector2(-1f, 1f));
+            for (int i = 0; i < 30; i++)
+            {
+                reader.StepInput(dt, 0f, 0f, false);
+                fixedUpdate.Invoke(vehicle, null);
+            }
+            Check(vehicle.YawRateDegPerSec < -1f,
+                "joystick left yaws left (" + vehicle.YawRateDegPerSec.ToString("0")
+                + " deg/s)");
+            stick.ApplyVector(Vector2.zero);
+            reader.ClearTouch();
         }
 
         static void SceneAcceptance()

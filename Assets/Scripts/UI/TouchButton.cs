@@ -6,8 +6,10 @@ namespace DeliveryLife
 {
     /// <summary>
     /// Press-and-hold touch button. Builder sets <see cref="action"/> per
-    /// button; the component writes InputReader touch fields directly (no
-    /// serialized listeners needed). Actions:
+    /// button; the component writes the InputReader BUTTON channel only
+    /// (never the joystick channel, so releasing Gas cannot cancel a held
+    /// joystick). Only the pointer that pressed the button can release
+    /// it. Actions:
     ///   hold:  Throttle, Reverse, Brake, SteerLeft, SteerRight
     ///   tap:   Interact, Pause, Map, Recenter, Horn, Bell
     /// Requires an Image (raycast target) on the same GameObject and an
@@ -25,6 +27,8 @@ namespace DeliveryLife
 
         public bool IsPressed { get; private set; }
 
+        private int _activePointerId;
+
         private void Awake()
         {
             if (buttonImage == null) buttonImage = GetComponent<Image>();
@@ -37,6 +41,11 @@ namespace DeliveryLife
             if (IsPressed) Release();
         }
 
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            if (!hasFocus && IsPressed) Release();
+        }
+
         private InputReader ResolveInput()
         {
             if (input == null && GameBootstrap.Instance != null)
@@ -47,7 +56,9 @@ namespace DeliveryLife
 
         public void OnPointerDown(PointerEventData eventData)
         {
+            if (IsPressed) return; // another pointer already holds it
             IsPressed = true;
+            _activePointerId = eventData.pointerId;
             ApplyColor();
             InputReader reader = ResolveInput();
             switch (action)
@@ -72,12 +83,14 @@ namespace DeliveryLife
 
         public void OnPointerUp(PointerEventData eventData)
         {
-            Release();
+            if (IsPressed && eventData.pointerId == _activePointerId)
+                Release();
         }
 
         public void OnPointerExit(PointerEventData eventData)
         {
-            if (IsPressed) Release();
+            if (IsPressed && eventData.pointerId == _activePointerId)
+                Release();
         }
 
         private void Release()

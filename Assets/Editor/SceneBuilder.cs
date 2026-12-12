@@ -442,8 +442,10 @@ namespace DeliveryLife.EditorTools
             var group = root.AddComponent<LODGroup>();
             var lods = new[]
             {
-                new LOD(0.30f, lod0.GetComponentsInChildren<Renderer>(true)),
-                new LOD(0.06f, lod1.GetComponentsInChildren<Renderer>(true)),
+                // 0.12/0.04: at 0.30 mid-distance trees/buildings showed as
+                // plain silhouette slabs in verification screenshots.
+                new LOD(0.12f, lod0.GetComponentsInChildren<Renderer>(true)),
+                new LOD(0.04f, lod1.GetComponentsInChildren<Renderer>(true)),
                 new LOD(0.0f, new Renderer[0])
             };
             group.SetLODs(lods);

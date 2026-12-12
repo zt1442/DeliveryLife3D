@@ -52,3 +52,44 @@ Honest limits: courier animation procedural (not clip rig), only
 neighborhood geometry (5 districts = configs), customization visual swap
 limited, audio volumes direct (no authored AudioMixer asset), device
 FPS/touch/thermal UNVERIFIED until Harry tests APK.
+
+## Joystick fix + environment detailing verification (2026-12-12/13)
+
+Harry reported the cycle could not be moved by joystick and asked for
+more environment detailing (free assets allowed if clearly licensed).
+Joystick now drives throttle+steer (push up pedal, pull down
+brake/reverse; Gas/Brake buttons kept, Gas release no longer clobbers
+a held stick). Environment: 53 Kenney CC0 FBX (docs/ASSET_CREDITS.md,
+in-game Credits screen shows "Environment models: Kenney
+(kenney.nl), CC0.") plus authored street furniture, park, skyline,
+clouds/birds, facade/road detail (docs/ENVIRONMENT_DETAIL.md).
+
+Editor verification (Logs/verify2/): compile 0 errors (1 pre-existing
+CS0108 warning), BuildAll objects=9852 materials=123 prefabs=125,
+Kenney fallbacks=0, street furniture placed=80, SceneValidator
+61/61, QAHarness 71/71 (incl. 8 joystick-sim checks: stick alone
+7.0 m/s / 14.9 m, heading +109 deg sim, Gas-release regression,
+Brake override, stick-down reverse, Gas alone, left yaw).
+Screenshots Screenshots/env_*.jpg (900px, inspected): menu, HUD,
+street props, bus stop, market stall, park/gazebo, skyline/clouds,
+Kenney house/block, parked cars, character/bicycle, credits, WebGL
+playtest. Recording Screenshots/recording_joystick_simulation/
+gameplay_joystick_simulation.mp4 (10s, 896x504, edit-mode SIMULATION
+via VirtualJoystick.ApplyVector -> InputReader -> VehicleController,
+57.0 m travelled; not device footage).
+WebGL rebuilt (17,450,921 bytes), Firefox/Xvfb playtest: menu loads,
+0 console errors, 1.3 FPS software rendering only (not a device
+number). Android APK rebuilt offline (manual Gradle + local-maven):
+Builds/Android/DeliveryLife3D.apk 59,320,914 bytes,
+com.gigglegalaxy.deliverylife3d v1.0.0, minSdk 23, targetSdk 36,
+arm64-v8a, apksigner verifies (v1+v2). Not uploaded.
+
+Fixes made during verification: (1) Kenney FBX import units vary per
+pack (~100x Suburban/Commercial/Car, ~10x Roads, Nature oversized) —
+first screenshots showed 780 m houses blocking the city; KenneyPrefab
+now normalizes each model to a target height in metres from measured
+renderer bounds. (2) LOD silhouette thresholds 0.30/0.06 -> 0.12/0.04
+(mid-distance trees/buildings showed as plain slabs). (3) Gazebo and
+playground slide moved clear of park trees. (4) Credits screen text
+kept within its layout rows (long body overlapped/obscured).
+UNVERIFIED: on-device joystick feel, touch, FPS/thermal, install/play.

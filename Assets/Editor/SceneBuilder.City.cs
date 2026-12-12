@@ -54,6 +54,7 @@ namespace DeliveryLife.EditorTools
             BuildBoundary(city.transform);
             BuildDeliveryPoints(city.transform);
             BuildSliceDressing(city.transform); // ART POLISH (Workstream B)
+            BuildEnvironmentDetailing(city.transform); // ENVIRONMENT detailing
 
             var player = BuildPlayer();
             BuildCamerasAndLights(player.transform);
@@ -242,8 +243,15 @@ namespace DeliveryLife.EditorTools
             var root = Empty(city, "Blocks");
             // Block intervals between sidewalk corridors (avenue +-8).
             float[,] intervals = { { -95f, -74f }, { -58f, -30f }, { -14f, 14f }, { 30f, 58f }, { 74f, 95f } };
+            // ENVIRONMENT: wider building variety — authored variants plus
+            // Kenney CC0 suburban/commercial blocks (docs/ASSET_CREDITS.md).
             string[] pool = { "House", "HouseBlue", "Apartment", "ApartmentMint", "Shop",
-                              "OfficeBlock", "TowerLavender", "House", "Apartment", "Shop" };
+                              "OfficeBlock", "TowerLavender", "KenneyHouseA", "KenneyShopA",
+                              "ApartmentCoral", "HouseButter", "KenneyHouseF", "KenneyBlockF",
+                              "ApartmentSage", "ShopBakery", "KenneyHouseK", "OfficeSlate",
+                              "KenneyShopE", "HouseRose", "KenneyBlockI", "KenneyHouseT",
+                              "KenneyBlockL", "KenneyHouseH", "KenneyTowerB", "KenneyShopC",
+                              "KenneyBlockM", "KenneyHouseB", "KenneyHouseD", "KenneyTowerD" };
             for (int i = 0; i < 5; i++)
                 for (int j = 0; j < 5; j++)
                 {

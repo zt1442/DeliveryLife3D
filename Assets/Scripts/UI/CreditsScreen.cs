@@ -13,12 +13,15 @@ namespace DeliveryLife
         public override void Refresh()
         {
             SetText(titleText, "Credits");
+            // Keep each field within its generic layout row: a long
+            // multi-line body overflowed its row background and was
+            // obscured by the next row (env_credits.jpg verification).
+            // Full pack list: docs/ASSET_CREDITS.md.
             SetText(bodyText,
-                "Delivery Life 3D\n\n" +
-                "Game design, city, vehicles and systems:\nDelivery Life Team\n\n" +
-                "Built with Unity.\n" +
-                "Thanks to every courier who keeps the city fed.");
-            SetText(versionText, "Version " + Application.version);
+                "Delivery Life Team\n" +
+                "Environment models: Kenney (kenney.nl), CC0.");
+            SetText(versionText,
+                "Version " + Application.version + " - Built with Unity");
         }
 
         public void OnBackClicked() { Click(); GoBack(); }

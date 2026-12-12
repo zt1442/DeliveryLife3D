@@ -9,6 +9,17 @@ namespace DeliveryLife
     /// every frame. One-shot actions use a consume pattern so exactly one
     /// consumer handles each press.
     ///
+    /// Touch has TWO independent channels so controls can never clobber
+    /// each other: the virtual joystick (joystickSteer/joystickThrottle,
+    /// re-asserted every frame while held) and the press-and-hold buttons
+    /// (touchSteer/touchThrottle/touchBrake). Previously both wrote the
+    /// same fields on pointer events only, so releasing (or sliding off)
+    /// the Gas button zeroed the throttle of a still-held joystick and
+    /// the bicycle stopped responding to it. Arbitration in StepInput:
+    /// joystick down (brake/reverse) wins over Gas, otherwise the larger
+    /// forward throttle wins; steering takes the larger magnitude; the
+    /// Brake button overrides throttle in the vehicle.
+    ///
     /// Keys: Horizontal/Vertical axes (arrows/WASD), Space brake, E/F interact,
     /// Esc/P pause, M map, C recenter camera.
     /// </summary>
@@ -19,10 +30,14 @@ namespace DeliveryLife
         public CameraRig cameraRig;
         public SaveService save;
 
-        [Header("Touch state (written by HUD touch controls)")]
+        [Header("Button touch state (written by TouchButton)")]
         public float touchSteer;
         public float touchThrottle;
         public bool touchBrake;
+
+        [Header("Joystick touch state (written by VirtualJoystick)")]
+        public float joystickSteer;
+        public float joystickThrottle;
 
         [Header("Tuning")]
         public bool inputEnabled = true;
@@ -60,22 +75,50 @@ namespace DeliveryLife
                 _recenterQueued = false;
             }
 
+            StepInput(Time.unscaledDeltaTime,
+                Input.GetAxisRaw("Horizontal"),
+                Input.GetAxisRaw("Vertical"),
+                Input.GetKey(KeyCode.Space));
+        }
+
+        /// <summary>
+        /// One merge/smooth/write step. Update feeds it the legacy keyboard
+        /// axes; the QA harness feeds zeros and drives the touch channels
+        /// directly, so joystick behaviour is testable without Play mode.
+        /// Joystick alone drives: push up = throttle + steer, push down =
+        /// brake/reverse (wins over a held Gas button), left/right = steer.
+        /// </summary>
+        public void StepInput(float dt, float keyboardSteer,
+            float keyboardThrottle, bool keyboardBrake)
+        {
             float targetSteer = 0f;
             float targetThrottle = 0f;
             bool brake = false;
 
             if (inputEnabled)
             {
+                // Steering: larger-magnitude touch channel wins.
+                float touchSteerMerged =
+                    Mathf.Abs(joystickSteer) >= Mathf.Abs(touchSteer)
+                        ? joystickSteer : touchSteer;
+                // Throttle: joystick pulled down is an explicit
+                // brake/reverse and beats Gas; otherwise take the larger
+                // forward demand so Gas still works with the stick held.
+                float touchThrottleMerged;
+                if (joystickThrottle < -0.01f)
+                    touchThrottleMerged = joystickThrottle;
+                else
+                    touchThrottleMerged = Mathf.Max(joystickThrottle, touchThrottle);
+
                 float sensitivity = SteeringSensitivity();
                 targetSteer = Mathf.Clamp(
-                    Input.GetAxisRaw("Horizontal") + touchSteer, -1f, 1f) * sensitivity;
+                    keyboardSteer + touchSteerMerged, -1f, 1f) * sensitivity;
                 targetSteer = Mathf.Clamp(targetSteer, -1f, 1f);
                 targetThrottle = Mathf.Clamp(
-                    Input.GetAxisRaw("Vertical") + touchThrottle, -1f, 1f);
-                brake = Input.GetKey(KeyCode.Space) || touchBrake;
+                    keyboardThrottle + touchThrottleMerged, -1f, 1f);
+                brake = keyboardBrake || touchBrake;
             }
 
-            float dt = Time.unscaledDeltaTime;
             Steering = Mathf.MoveTowards(Steering, targetSteer, steerSmoothing * dt);
             Throttle = Mathf.MoveTowards(Throttle, targetThrottle, throttleSmoothing * dt);
             // Snap tiny residuals so the vehicle fully stops steering.
@@ -130,6 +173,16 @@ namespace DeliveryLife
         public void SetTouchSteer(float value) { touchSteer = Mathf.Clamp(value, -1f, 1f); }
         public void SetTouchThrottle(float value) { touchThrottle = Mathf.Clamp(value, -1f, 1f); }
         public void SetTouchBrake(bool value) { touchBrake = value; }
+
+        // Joystick channel: separate from the buttons so a button release
+        // can never zero a held stick (and vice versa).
+        public void SetJoystickSteer(float value) { joystickSteer = Mathf.Clamp(value, -1f, 1f); }
+        public void SetJoystickThrottle(float value) { joystickThrottle = Mathf.Clamp(value, -1f, 1f); }
+        public void ClearJoystick()
+        {
+            joystickSteer = 0f;
+            joystickThrottle = 0f;
+        }
         public void PressInteract() { _interactQueued = true; }
         public void PressPause() { _pauseQueued = true; }
         public void PressMap() { _mapQueued = true; }
@@ -141,6 +194,7 @@ namespace DeliveryLife
             touchSteer = 0f;
             touchThrottle = 0f;
             touchBrake = false;
+            ClearJoystick();
         }
 
         private void OnDisable()

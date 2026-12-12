@@ -54,6 +54,9 @@ namespace DeliveryLife
         public int StorageUpgradeLevel { get; private set; }
         public int DurabilityUpgradeLevel { get; private set; }
 
+        /// <summary>Yaw rate applied last FixedUpdate, deg/s (QA/diagnostics).</summary>
+        public float YawRateDegPerSec { get; private set; }
+
         public float SpeedMs { get; private set; }
         public float SpeedKmh { get { return SpeedMs * 3.6f; } }
         public float ForwardSpeedMs { get; private set; }
@@ -273,6 +276,7 @@ namespace DeliveryLife
             if (IsDrone) _hoverTargetY = droneHoverHeight;
             SpeedMs = 0f;
             ForwardSpeedMs = 0f;
+            YawRateDegPerSec = 0f;
         }
 
         private void FixedUpdate()
@@ -293,6 +297,11 @@ namespace DeliveryLife
 
             float throttle = Mathf.Clamp(throttleInput, -1f, 1f);
             float steer = Mathf.Clamp(steerInput, -1f, 1f);
+
+            // A sleeping body must never swallow the first input (e.g. the
+            // bicycle at spawn after the menu): any drive demand wakes it.
+            if ((throttle != 0f || steer != 0f) && rb.IsSleeping())
+                rb.WakeUp();
 
             float targetSpeed;
             if (brakeInput) targetSpeed = 0f;
@@ -324,6 +333,7 @@ namespace DeliveryLife
                 // Drone yaws freely even while hovering.
                 yawRate = steer * EffectiveTurnSpeed;
             }
+            YawRateDegPerSec = yawRate;
             if (Mathf.Abs(yawRate) > 0.001f)
             {
                 Quaternion yaw = Quaternion.AngleAxis(yawRate * dt, Vector3.up);
