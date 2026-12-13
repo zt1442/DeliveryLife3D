@@ -83,6 +83,7 @@ namespace DeliveryLife.EditorTools
             public GpsGuide Gps;
             public UIManager Ui;
             public DeliveryPoint Restaurant;
+            public DeliveryPoint BurgerRestaurant;
             public DeliveryPoint Customer;
             public string Dir;
         }
@@ -109,6 +110,9 @@ namespace DeliveryLife.EditorTools
                 if (point.isRestaurant &&
                     (refs.Restaurant == null || point.pointName == "Pizza Palace"))
                     refs.Restaurant = point;
+                if (point.isRestaurant && point.pointName != "Pizza Palace"
+                    && refs.BurgerRestaurant == null)
+                    refs.BurgerRestaurant = point;
                 if (!point.isRestaurant &&
                     (refs.Customer == null || point.pointName == "Maria"))
                     refs.Customer = point;
@@ -142,7 +146,7 @@ namespace DeliveryLife.EditorTools
                 canvas.ShowOnly(null);
                 Shot(r, "city_overview.jpg", new Vector3(-34f, 40f, -56f),
                     new Vector3(12f, 0f, 12f), 55f);
-                Shot(r, "gameplay.jpg", gameplayCam, gameplayLook, 52f);
+                Shot(r, "gameplay.jpg", gameplayCam, gameplayLook, 60f);
                 Shot(r, "intersection.jpg", new Vector3(42f, 18f, -44f),
                     new Vector3(22f, 1f, -22f), 52f);
                 Shot(r, "traffic.jpg", new Vector3(36f, 10f, -38f),
@@ -164,7 +168,7 @@ namespace DeliveryLife.EditorTools
 
                 // HUD over gameplay framing.
                 canvas.ShowOnly(Panel(r, ScreenId.Hud));
-                Shot(r, "hud.jpg", gameplayCam, gameplayLook, 52f);
+                Shot(r, "hud.jpg", gameplayCam, gameplayLook, 60f);
 
                 // Restaurant / customer / pickup / handover. Cameras sit in
                 // the street in front of each facade (the old offsets put
@@ -228,6 +232,21 @@ namespace DeliveryLife.EditorTools
                         + "m points=" + r.Gps.RoutePoints.Count);
                     HideGps(r);
                 }
+
+                // Burger restaurant + neighbourhood wide (v1.1).
+                if (r.BurgerRestaurant != null)
+                {
+                    Vector3 p = r.BurgerRestaurant.InteractPosition;
+                    canvas.ShowOnly(null);
+                    Shot(r, "restaurant_burger.jpg",
+                        p + new Vector3(7.5f, 4.8f, 7.5f),
+                        p + new Vector3(0f, 2.6f, -4.3f), 50f);
+                    Debug.Log("[ScreenshotTool] burger point " + p
+                        + " name=" + r.BurgerRestaurant.pointName);
+                }
+                canvas.ShowOnly(null);
+                Shot(r, "neighborhood_wide.jpg", new Vector3(-52f, 34f, -72f),
+                    new Vector3(10f, 0f, 6f), 55f);
 
                 // Result / garage / settings screens over city backdrop.
                 canvas.ShowOnly(Panel(r, ScreenId.Success));
@@ -660,24 +679,28 @@ namespace DeliveryLife.EditorTools
         /// </summary>
         private class CanvasCapture
         {
-            private readonly Canvas _canvas;
-            private readonly RenderMode _prevMode;
-            private readonly Camera _prevCamera;
-            private readonly float _prevPlaneDistance;
+            private readonly List<Canvas> _canvases = new List<Canvas>();
+            private readonly List<RenderMode> _prevModes = new List<RenderMode>();
+            private readonly List<Camera> _prevCameras = new List<Camera>();
+            private readonly List<float> _prevPlaneDistances = new List<float>();
             private readonly List<ScreenPanel> _panels = new List<ScreenPanel>();
             private readonly List<bool> _wasActive = new List<bool>();
             private readonly List<float> _wasAlpha = new List<float>();
 
             public CanvasCapture(Camera cam)
             {
-                _canvas = UnityEngine.Object.FindFirstObjectByType<Canvas>();
-                if (_canvas == null) return;
-                _prevMode = _canvas.renderMode;
-                _prevCamera = _canvas.worldCamera;
-                _prevPlaneDistance = _canvas.planeDistance;
-                _canvas.renderMode = RenderMode.ScreenSpaceCamera;
-                _canvas.worldCamera = cam;
-                _canvas.planeDistance = 5f;
+                // Static screens canvas + dynamic HUD canvas (v1.1).
+                foreach (var canvas in UnityEngine.Object.FindObjectsByType<Canvas>(
+                             FindObjectsInactive.Include, FindObjectsSortMode.None))
+                {
+                    _canvases.Add(canvas);
+                    _prevModes.Add(canvas.renderMode);
+                    _prevCameras.Add(canvas.worldCamera);
+                    _prevPlaneDistances.Add(canvas.planeDistance);
+                    canvas.renderMode = RenderMode.ScreenSpaceCamera;
+                    canvas.worldCamera = cam;
+                    canvas.planeDistance = 5f;
+                }
                 var ui = UnityEngine.Object.FindFirstObjectByType<UIManager>();
                 if (ui != null && ui.screens != null)
                 {
@@ -724,11 +747,12 @@ namespace DeliveryLife.EditorTools
                         ? panel.group : panel.GetComponent<CanvasGroup>();
                     if (group != null) group.alpha = _wasAlpha[i];
                 }
-                if (_canvas != null)
+                for (int i = 0; i < _canvases.Count; i++)
                 {
-                    _canvas.renderMode = _prevMode;
-                    _canvas.worldCamera = _prevCamera;
-                    _canvas.planeDistance = _prevPlaneDistance;
+                    if (_canvases[i] == null) continue;
+                    _canvases[i].renderMode = _prevModes[i];
+                    _canvases[i].worldCamera = _prevCameras[i];
+                    _canvases[i].planeDistance = _prevPlaneDistances[i];
                 }
                 Canvas.ForceUpdateCanvases();
             }

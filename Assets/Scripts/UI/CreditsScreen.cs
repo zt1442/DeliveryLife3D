@@ -19,7 +19,7 @@ namespace DeliveryLife
             // Full pack list: docs/ASSET_CREDITS.md.
             SetText(bodyText,
                 "Delivery Life Team\n" +
-                "Environment models: Kenney (kenney.nl), CC0.");
+                "Models: Kenney + KayKit, CC0. Font: Poppins, OFL.");
             SetText(versionText,
                 "Version " + Application.version + " - Built with Unity");
         }

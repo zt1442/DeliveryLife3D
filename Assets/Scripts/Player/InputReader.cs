@@ -43,6 +43,9 @@ namespace DeliveryLife
         public bool inputEnabled = true;
         public float steerSmoothing = 10f;
         public float throttleSmoothing = 14f;
+        [Tooltip("Keyboard/gamepad axis dead zone (legacy Input axes " +
+                 "include gamepad sticks; dead zone stops drift).")]
+        public float axisDeadZone = 0.12f;
 
         /// <summary>Current merged, smoothed values actually sent to the vehicle.</summary>
         public float Steering { get; private set; }
@@ -64,10 +67,14 @@ namespace DeliveryLife
         {
             // One-shot keyboard actions are queued even while driving input is
             // disabled (pause menu must still be closable with Esc/P).
-            if (Input.GetKeyDown(KeyCode.E) || Input.GetKeyDown(KeyCode.F)) _interactQueued = true;
-            if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.P)) _pauseQueued = true;
-            if (Input.GetKeyDown(KeyCode.M)) _mapQueued = true;
-            if (Input.GetKeyDown(KeyCode.C)) _recenterQueued = true;
+            if (Input.GetKeyDown(KeyCode.E) || Input.GetKeyDown(KeyCode.F)
+                || Input.GetKeyDown(KeyCode.JoystickButton0)) _interactQueued = true;
+            if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.P)
+                || Input.GetKeyDown(KeyCode.JoystickButton7)) _pauseQueued = true;
+            if (Input.GetKeyDown(KeyCode.M)
+                || Input.GetKeyDown(KeyCode.JoystickButton3)) _mapQueued = true;
+            if (Input.GetKeyDown(KeyCode.C)
+                || Input.GetKeyDown(KeyCode.JoystickButton2)) _recenterQueued = true;
 
             if (_recenterQueued && cameraRig != null)
             {
@@ -75,10 +82,15 @@ namespace DeliveryLife
                 _recenterQueued = false;
             }
 
+            // Legacy axes merge WASD/arrows + gamepad left stick.
+            // Gamepad triggers/buttons: RT/LT axes are not in the
+            // default InputManager, so brake also maps to B / LB.
             StepInput(Time.unscaledDeltaTime,
-                Input.GetAxisRaw("Horizontal"),
-                Input.GetAxisRaw("Vertical"),
-                Input.GetKey(KeyCode.Space));
+                ApplyDeadZone(Input.GetAxisRaw("Horizontal")),
+                ApplyDeadZone(Input.GetAxisRaw("Vertical")),
+                Input.GetKey(KeyCode.Space)
+                    || Input.GetKey(KeyCode.JoystickButton1)
+                    || Input.GetKey(KeyCode.JoystickButton4));
         }
 
         /// <summary>
@@ -128,6 +140,14 @@ namespace DeliveryLife
 
             if (vehicle != null)
                 vehicle.SetInputs(Throttle, Steering, Braking);
+        }
+
+        private float ApplyDeadZone(float value)
+        {
+            float dz = Mathf.Clamp(axisDeadZone, 0f, 0.5f);
+            float mag = Mathf.Abs(value);
+            if (mag <= dz) return 0f;
+            return Mathf.Sign(value) * (mag - dz) / (1f - dz);
         }
 
         private float SteeringSensitivity()
@@ -195,6 +215,18 @@ namespace DeliveryLife
             touchThrottle = 0f;
             touchBrake = false;
             ClearJoystick();
+        }
+
+        // Focus loss / tab switch: never leave throttle or steering
+        // stuck on (pointer-cancel safety for touch + gamepad).
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            if (!hasFocus) OnDisable();
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused) OnDisable();
         }
 
         private void OnDisable()

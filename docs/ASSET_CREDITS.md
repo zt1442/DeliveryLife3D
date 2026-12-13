@@ -148,3 +148,30 @@ Full attempts log (incl. failures): docs/AUDIT_BASELINE.md §10.
 - Sonniss: 403 to curl, multi-GB bundle — not pursued.
 - Mixamo / Unity Asset Store: require accounts — unavailable.
 - Kenney Character Assets (itch.io): paid bundle — not purchased.
+
+---
+
+# Integration status — Reconstruction v1.1 (2026-12-13)
+
+Integrated into the vertical slice (builder-authored, see
+docs/RECONSTRUCTION_V1_1.md):
+- **Poppins** Regular/SemiBold/Bold/ExtraBold — all UI text (OFL).
+- **Kenney Mini Characters** male-a / female-a / male-c / worker —
+  pedestrian variants, idle+walk clips only (other 30 clips stripped
+  at import), scaled to 1.68 m, shared colormap material (CC0).
+- **Kenney Food Kit** pizza, pizza-box, burger, burger-cheese, fries,
+  soda, cup-coffee, hot-dog, bag — restaurant table/counter/staging
+  props (CC0).
+- **Kenney Furniture Kit** chair, tableRound, kitchenBar, pottedPlant
+  — restaurant counter/stools/seating (CC0; materials remapped to
+  shared palette: wood/woodDark/metal/plant).
+- **KayKit City Builder Bits** bench, bush, firehydrant, streetlight,
+  dumpster — restaurant street props with citybits_texture (CC0).
+  KayKit buildings evaluated, not integrated (authored/Kenney
+  buildings already LOD'd; style match was weaker).
+- **Quaternius** characters evaluated, NOT integrated: 3.4 m import
+  height, 6 materials, 6.5k tris, realistic proportions clash with
+  Kenney city style. Files remain staged, unused, not in build.
+- **Nunito Sans** staged, not used (Poppins chosen per GDD).
+Modifications: uniform scale normalization by measured bounds,
+material remapping to shared materials, clip stripping (Mini).

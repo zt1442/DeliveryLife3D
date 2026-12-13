@@ -67,6 +67,7 @@ namespace DeliveryLife
         }
 
         private readonly List<Transform> _frontWheels = new List<Transform>();
+        private readonly HashSet<Transform> _frontWheelSet = new HashSet<Transform>();
         private readonly List<Transform> _searchStack = new List<Transform>();
         private readonly List<Renderer> _paintRenderers = new List<Renderer>();
         private MaterialPropertyBlock _paintBlock;
@@ -202,6 +203,16 @@ namespace DeliveryLife
             // posted speed limit still applies via the violation system.
             EffectiveMaxSpeed = maxSpeed * (1f + 0.03f * energy);
             EffectiveAcceleration = acceleration;
+            // Per-vehicle handling detail (v1.1 configs; fallbacks keep
+            // pre-v1.1 assets behaving exactly as before).
+            if (config != null)
+            {
+                grip = config.grip > 0.1f ? config.grip : 9f;
+                maxReverseSpeed = config.maxReverseSpeed > 0.1f
+                    ? config.maxReverseSpeed : 3f;
+                wheelRadius = config.wheelRadius > 0.05f
+                    ? config.wheelRadius : 0.32f;
+            }
 
             ToggleVisual(type);
             CollectWheelsAndPaint(type);
@@ -243,6 +254,7 @@ namespace DeliveryLife
         {
             wheels.Clear();
             _frontWheels.Clear();
+            _frontWheelSet.Clear();
             _paintRenderers.Clear();
             if (visualRoot == null) return;
 
@@ -265,7 +277,10 @@ namespace DeliveryLife
                     {
                         wheels.Add(node);
                         if (node.name.StartsWith("WheelF", StringComparison.Ordinal))
+                        {
                             _frontWheels.Add(node);
+                            _frontWheelSet.Add(node);
+                        }
                     }
                     else if (node.name.StartsWith("Body", StringComparison.Ordinal))
                     {
@@ -339,10 +354,17 @@ namespace DeliveryLife
             if ((throttle != 0f || steer != 0f) && rb.IsSleeping())
                 rb.WakeUp();
 
+            // Throttle curve: gentler low end for fine control, full
+            // demand still reaches full speed (no added latency: the
+            // curve is instantaneous, smoothing lives in InputReader).
+            float curve = CurrentConfig != null && CurrentConfig.throttleCurve > 0.5f
+                ? CurrentConfig.throttleCurve : 1f;
+            float shaped = Mathf.Sign(throttle)
+                * Mathf.Pow(Mathf.Abs(throttle), curve);
             float targetSpeed;
             if (brakeInput) targetSpeed = 0f;
-            else if (throttle >= 0f) targetSpeed = throttle * EffectiveMaxSpeed;
-            else targetSpeed = throttle * maxReverseSpeed;
+            else if (shaped >= 0f) targetSpeed = shaped * EffectiveMaxSpeed;
+            else targetSpeed = shaped * maxReverseSpeed;
 
             // Choose rate: braking when stopping or opposing current motion.
             bool braking = brakeInput
@@ -350,7 +372,25 @@ namespace DeliveryLife
                     && Mathf.Sign(targetSpeed) == Mathf.Sign(forwardSpeed))
                 || (targetSpeed != 0f && forwardSpeed != 0f
                     && Mathf.Sign(targetSpeed) != Mathf.Sign(forwardSpeed));
-            float rate = braking ? EffectiveBrakeForce : EffectiveAcceleration;
+            float rate;
+            if (braking)
+            {
+                // Released throttle coasts down gently; explicit brake
+                // (button / stick down) uses full brake force.
+                bool coasting = !brakeInput && Mathf.Abs(throttle) < 0.01f;
+                float coast = CurrentConfig != null
+                    && CurrentConfig.coastDeceleration > 0.1f
+                    ? CurrentConfig.coastDeceleration : 1.6f;
+                rate = coasting ? coast : EffectiveBrakeForce;
+            }
+            else
+            {
+                // Acceleration tapers near top speed (engine curve):
+                // strong launch, calm approach to vmax, no overshoot.
+                float speedNorm = Mathf.Clamp01(
+                    Mathf.Abs(forwardSpeed) / Mathf.Max(1f, EffectiveMaxSpeed));
+                rate = EffectiveAcceleration * (1f - 0.35f * speedNorm);
+            }
             forwardSpeed = Mathf.MoveTowards(forwardSpeed, targetSpeed, rate * dt);
             if (brakeInput && Mathf.Abs(forwardSpeed) < 0.05f) forwardSpeed = 0f;
 
@@ -363,7 +403,20 @@ namespace DeliveryLife
             float speedFactor = Mathf.Clamp01(Mathf.Abs(forwardSpeed) / 3f)
                 * (1f - 0.35f * Mathf.Clamp01(Mathf.Abs(forwardSpeed) / Mathf.Max(1f, EffectiveMaxSpeed)));
             float directionSign = forwardSpeed < -0.05f ? -1f : 1f;
-            float yawRate = steer * EffectiveTurnSpeed * speedFactor * directionSign;
+            // Turning-radius model: yaw = v * tan(lock) / wheelbase,
+            // capped by the config turn-speed and the speed factor so
+            // low-speed manoeuvring is tight and high-speed stable.
+            float lockDeg = CurrentConfig != null
+                && CurrentConfig.steeringLockDeg > 1f
+                ? CurrentConfig.steeringLockDeg : 32f;
+            float wheelbase = CurrentConfig != null
+                && CurrentConfig.wheelbase > 0.2f
+                ? CurrentConfig.wheelbase : 1.1f;
+            float radiusYaw = Mathf.Abs(forwardSpeed)
+                * Mathf.Tan(Mathf.Abs(steer) * lockDeg * Mathf.Deg2Rad)
+                / wheelbase * Mathf.Rad2Deg;
+            float yawRate = Mathf.Sign(steer) * directionSign
+                * Mathf.Min(radiusYaw, EffectiveTurnSpeed * speedFactor);
             if (IsDrone)
             {
                 // Drone yaws freely even while hovering.
@@ -407,7 +460,7 @@ namespace DeliveryLife
             {
                 Transform wheel = wheels[i];
                 if (wheel == null) continue;
-                bool isFront = _frontWheels.Contains(wheel);
+                bool isFront = _frontWheelSet.Contains(wheel);
                 wheel.localRotation = Quaternion.Euler(_wheelAngle, isFront ? steerAngle : 0f, 0f);
             }
         }

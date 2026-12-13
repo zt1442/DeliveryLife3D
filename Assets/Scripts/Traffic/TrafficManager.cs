@@ -15,6 +15,9 @@ namespace DeliveryLife
         [Header("Builder-wired prefabs & routes")]
         public NpcCar npcCarPrefab;
         public Pedestrian pedestrianPrefab;
+        [Tooltip("Optional pedestrian visual variants (Kenney Mini); " +
+                 "pool round-robins them for variety.")]
+        public List<Pedestrian> pedestrianVariants = new List<Pedestrian>();
         public List<LaneNode> spawnNodes = new List<LaneNode>();
         public List<Transform> sidewalkRoutes = new List<Transform>(); // parents; children = waypoints
         public Transform player;
@@ -36,6 +39,9 @@ namespace DeliveryLife
 
         private ObjectPool<NpcCar> _carPool;
         private ObjectPool<Pedestrian> _pedPool;
+        private readonly List<ObjectPool<Pedestrian>> _pedVariantPools =
+            new List<ObjectPool<Pedestrian>>();
+        private int _pedVariantCursor;
         private readonly List<NpcCar> _activeCars = new List<NpcCar>(16);
         private readonly List<Pedestrian> _activePeds = new List<Pedestrian>(24);
         private readonly List<List<Transform>> _routes = new List<List<Transform>>();
@@ -68,6 +74,15 @@ namespace DeliveryLife
                 _carPool = new ObjectPool<NpcCar>(npcCarPrefab, transform, _baseMaxCars + 4);
             if (pedestrianPrefab != null)
                 _pedPool = new ObjectPool<Pedestrian>(pedestrianPrefab, transform, _baseMaxPeds + 4);
+            if (pedestrianVariants != null)
+            {
+                foreach (var variant in pedestrianVariants)
+                {
+                    if (variant == null || variant == pedestrianPrefab) continue;
+                    _pedVariantPools.Add(new ObjectPool<Pedestrian>(
+                        variant, transform, _baseMaxPeds + 4));
+                }
+            }
 
             BuildRoutes();
         }
@@ -200,14 +215,38 @@ namespace DeliveryLife
                 if (route[start] == null) continue;
                 if (!InSpawnBand(route[start].position)) continue;
 
-                Pedestrian ped = _pedPool.Get();
+                Pedestrian ped = GetPedestrian();
                 if (ped == null) return;
                 ped.SetPlayer(player);
                 ped.Activate(route, start);
                 if (ped.IsActive) _activePeds.Add(ped);
-                else _pedPool.Release(ped);
+                else ReleasePedestrian(ped);
                 return;
             }
+        }
+
+        private Pedestrian GetPedestrian()
+        {
+            int poolCount = 1 + _pedVariantPools.Count;
+            int pick = _pedVariantCursor++ % poolCount;
+            if (pick == 0 || _pedVariantPools.Count == 0)
+            {
+                Pedestrian ped = _pedPool != null ? _pedPool.Get() : null;
+                if (ped != null) ped.poolIndex = -1;
+                return ped;
+            }
+            Pedestrian variant = _pedVariantPools[pick - 1].Get();
+            if (variant != null) variant.poolIndex = pick - 1;
+            return variant;
+        }
+
+        private void ReleasePedestrian(Pedestrian ped)
+        {
+            if (ped == null) return;
+            if (ped.poolIndex >= 0 && ped.poolIndex < _pedVariantPools.Count)
+                _pedVariantPools[ped.poolIndex].Release(ped);
+            else if (_pedPool != null)
+                _pedPool.Release(ped);
         }
 
         private void DespawnFarAgents()
@@ -232,10 +271,10 @@ namespace DeliveryLife
                 if (ped == null || !ped.IsActive || IsFar(ped.transform.position, despawnSqr))
                 {
                     _activePeds.RemoveAt(i);
-                    if (ped != null && _pedPool != null)
+                    if (ped != null)
                     {
                         ped.Deactivate();
-                        _pedPool.Release(ped);
+                        ReleasePedestrian(ped);
                     }
                 }
             }
@@ -268,10 +307,10 @@ namespace DeliveryLife
                 int index = _activePeds.Count - 1;
                 Pedestrian ped = _activePeds[index];
                 _activePeds.RemoveAt(index);
-                if (ped != null && _pedPool != null)
+                if (ped != null)
                 {
                     ped.Deactivate();
-                    _pedPool.Release(ped);
+                    ReleasePedestrian(ped);
                 }
             }
         }
@@ -308,7 +347,7 @@ namespace DeliveryLife
             {
                 if (_activePeds[i] == null) continue;
                 _activePeds[i].Deactivate();
-                if (_pedPool != null) _pedPool.Release(_activePeds[i]);
+                ReleasePedestrian(_activePeds[i]);
             }
             _activePeds.Clear();
         }

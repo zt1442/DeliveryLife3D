@@ -5,13 +5,14 @@ using UnityEngine;
 namespace DeliveryLife
 {
     /// <summary>
-    /// Rolling FPS monitor. Samples unscaled frame time over a half-second
-    /// window (plus an exponential average), and — when autoQuality is on —
-    /// drops one graphics quality level via GameBootstrap if FPS stays below
-    /// <see cref="lowFpsThreshold"/> for a sustained period. Quality is never
-    /// raised automatically (avoids oscillation); the player can raise it in
-    /// Settings. No per-frame allocations; the debug overlay reuses one
-    /// StringBuilder and refreshes twice a second.
+    /// Rolling FPS monitor + adaptive quality (reconstruction v1.1).
+    /// Samples unscaled frame time over a half-second window. When
+    /// autoQuality is on: sustained FPS below lowFpsThreshold drops one
+    /// level; sustained FPS above highFpsThreshold raises one level back
+    /// toward (never above) the player's manual preset cap. Hysteresis
+    /// (separate thresholds + sustained timers + cooldown) prevents
+    /// oscillation. Manual preset changes reset the timers.
+    /// No per-frame allocations.
     /// </summary>
     public class PerformanceMonitor : MonoBehaviour
     {
@@ -21,10 +22,14 @@ namespace DeliveryLife
         [Header("Auto quality")]
         public bool autoQuality = true;
         public float lowFpsThreshold = 24f;
+        public float highFpsThreshold = 55f;
         public float sustainedSeconds = 4f;
+        public float raiseSustainedSeconds = 10f;
         public float dropCooldownSeconds = 12f;
         public int currentQuality = 1;
         public int minQuality = 0;
+        [Tooltip("Player's manual preset: adaptive quality never raises above this.")]
+        public int manualQualityCap = 1;
 
         [Header("Debug")]
         public bool showDebug;
@@ -39,6 +44,7 @@ namespace DeliveryLife
         private float _windowTime;
         private int _windowFrames;
         private float _lowTimer;
+        private float _highTimer;
         private float _cooldown;
         private readonly StringBuilder _debugText = new StringBuilder(96);
         private float _debugTimer;
@@ -70,10 +76,11 @@ namespace DeliveryLife
         private void EvaluateAutoQuality()
         {
             if (!autoQuality) return;
-            if (_cooldown > 0f) { _lowTimer = 0f; return; }
+            if (_cooldown > 0f) { _lowTimer = 0f; _highTimer = 0f; return; }
 
             if (Fps < lowFpsThreshold && currentQuality > minQuality)
             {
+                _highTimer = 0f;
                 _lowTimer += 0.5f;
                 if (_lowTimer >= sustainedSeconds)
                 {
@@ -87,9 +94,26 @@ namespace DeliveryLife
                     GameEvents.RaiseNotification("Graphics quality adjusted for smoother play");
                 }
             }
+            else if (Fps > highFpsThreshold
+                     && currentQuality < Mathf.Clamp(manualQualityCap, 0, 2))
+            {
+                // Gradual restore: only after a long stable stretch,
+                // one level at a time, never above the manual preset.
+                _lowTimer = 0f;
+                _highTimer += 0.5f;
+                if (_highTimer >= raiseSustainedSeconds)
+                {
+                    _highTimer = 0f;
+                    _cooldown = dropCooldownSeconds;
+                    currentQuality = Mathf.Min(
+                        Mathf.Clamp(manualQualityCap, 0, 2), currentQuality + 1);
+                    if (bootstrap != null) bootstrap.ApplyQuality(currentQuality);
+                }
+            }
             else
             {
                 _lowTimer = 0f;
+                _highTimer = 0f;
             }
         }
 
@@ -97,8 +121,19 @@ namespace DeliveryLife
         public void NotifyQualityChanged(int quality)
         {
             currentQuality = Mathf.Clamp(quality, 0, 2);
+            // A manual change becomes the new adaptive ceiling only
+            // when it comes from the settings screen (SetQuality);
+            // ApplyQuality from adaptive steps must not raise the cap.
             _lowTimer = 0f;
+            _highTimer = 0f;
             _cooldown = dropCooldownSeconds;
+        }
+
+        /// <summary>Settings-screen manual preset = adaptive ceiling.</summary>
+        public void NotifyManualQuality(int quality)
+        {
+            manualQualityCap = Mathf.Clamp(quality, 0, 2);
+            NotifyQualityChanged(quality);
         }
 
         public void ResetStats()
@@ -108,6 +143,7 @@ namespace DeliveryLife
             _windowTime = 0f;
             _windowFrames = 0;
             _lowTimer = 0f;
+            _highTimer = 0f;
         }
 
         private void OnGUI()

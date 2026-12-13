@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using UnityEngine;
 
 namespace DeliveryLife
@@ -20,6 +21,28 @@ namespace DeliveryLife
         public bool RecoveredFromBackup { get; private set; }
 
         private SaveData data;
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+        // Assets/Plugins/WebGL/SaveSync.jslib: FS.syncfs(false, cb)
+        // flushes the in-memory IDBFS mount to IndexedDB so the save
+        // survives a browser reload/close. Unity syncs on quit only
+        // when the page unloads cleanly, which mobile browsers often
+        // skip — explicit flush after every Save is the safe path.
+        [DllImport("__Internal")]
+        private static extern void DeliveryLifeSyncSave();
+#endif
+
+        /// <summary>Flush persistentDataPath to durable storage (WebGL).</summary>
+        public static void FlushToDisk()
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            try { DeliveryLifeSyncSave(); }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[SaveService] IndexedDB sync failed: " + e.Message);
+            }
+#endif
+        }
 
         /// <summary>
         /// Current save data. Lazily created so pure-logic callers can use the
@@ -128,6 +151,7 @@ namespace DeliveryLife
                     File.Copy(path, BackupPath, true);
 
                 ReplaceFile(TempPath, path);
+                FlushToDisk();
             }
             catch (Exception e)
             {

@@ -28,6 +28,9 @@ namespace DeliveryLife
         public Transform legL;
         public Transform legR;
 
+        [Header("Animated visual (optional, Kenney Mini)")]
+        public Animator animator;
+
         [Header("Crossing (optional)")]
         public TrafficLightController crossingLight;
         public int crossingApproach;        // 0 = travels NS, 1 = travels EW
@@ -35,6 +38,9 @@ namespace DeliveryLife
 
         /// <summary>Sidewalk route (shared list owned by TrafficManager).</summary>
         public List<Transform> route;
+
+        /// <summary>Variant pool index set by TrafficManager (-1 = main pool).</summary>
+        [System.NonSerialized] public int poolIndex = -1;
 
         public bool IsActive { get; private set; }
         public bool IsWaiting { get; private set; }
@@ -48,9 +54,26 @@ namespace DeliveryLife
         private Quaternion _armLBase, _armRBase, _legLBase, _legRBase;
         private bool _pivotsCached;
 
+        private bool _animatorWalking;
+
         private void Awake()
         {
             CachePivots();
+            if (animator == null)
+                animator = GetComponentInChildren<Animator>(true);
+            if (animator != null)
+            {
+                // NPC sim levels: far peds stop skinning updates
+                // (Animator culling) while movement continues at 5 Hz.
+                animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+            }
+        }
+
+        private void SetAnimatorWalking(bool walking)
+        {
+            if (animator == null || walking == _animatorWalking) return;
+            _animatorWalking = walking;
+            animator.SetBool("Walking", walking);
         }
 
         private void CachePivots()
@@ -155,6 +178,7 @@ namespace DeliveryLife
                 && !CanCrossNow();
             if (IsWaiting)
             {
+                SetAnimatorWalking(false);
                 Animate(dt, 0f);
                 return;
             }
@@ -171,6 +195,7 @@ namespace DeliveryLife
             FaceToward(target.position, dt);
             float step = Mathf.Min(_speed * dt, distance);
             transform.position += (toTarget / distance) * step;
+            SetAnimatorWalking(true);
             Animate(dt, 1f);
         }
 

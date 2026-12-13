@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- IL2CPP managed stripping preservation (reconstruction v1.1).
+     UI screens wire persistent listeners by reflection at build time
+     and JsonUtility serializes SaveData by field name; preserve the
+     game assembly so Medium stripping cannot remove handlers/fields
+     that are only reached via UnityEvent persistent calls or JSON. -->
+<linker>
+  <assembly fullname="Assembly-CSharp" preserve="all" />
+</linker>

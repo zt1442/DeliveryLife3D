@@ -1,6 +1,8 @@
 using System;
 using System.Collections;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace DeliveryLife
 {
@@ -52,6 +54,7 @@ namespace DeliveryLife
         public int CurrentQuality { get; private set; }
 
         private bool _eventsSubscribed;
+        private UniversalRenderPipelineAsset _pipelineClone;
 
         private void Awake()
         {
@@ -191,6 +194,8 @@ namespace DeliveryLife
             if (cameraRig != null) cameraRig.reducedMotion = data.reducedMotion;
             if (courier != null) courier.reducedMotion = data.reducedMotion;
             ApplyQuality(data.graphicsQuality);
+            if (performance != null)
+                performance.manualQualityCap = CurrentQuality;
         }
 
         /// <summary>Persists current settings after applying them.</summary>
@@ -214,33 +219,38 @@ namespace DeliveryLife
             if (q < QualitySettings.names.Length)
                 QualitySettings.SetQualityLevel(q, true);
 
+            // Reconstruction v1.1: presets genuinely differ in render
+            // scale, shadow resolution/distance/cascades, MSAA and HDR
+            // (applied to a runtime clone of the URP asset below, so the
+            // authored asset on disk is never mutated by Play mode).
             switch (q)
             {
-                case 0:
-                    QualitySettings.shadows = ShadowQuality.Disable;
+                case 0: // Low: stable 30 FPS target on weak devices
+                    QualitySettings.shadows = UnityEngine.ShadowQuality.HardOnly;
                     QualitySettings.shadowDistance = 35f;
                     QualitySettings.lodBias = 0.7f;
                     QualitySettings.pixelLightCount = 0;
                     QualitySettings.antiAliasing = 0;
                     Application.targetFrameRate = 30;
                     break;
-                case 2:
-                    QualitySettings.shadows = ShadowQuality.All;
+                case 2: // High
+                    QualitySettings.shadows = UnityEngine.ShadowQuality.All;
                     QualitySettings.shadowDistance = 110f;
                     QualitySettings.lodBias = 1.5f;
                     QualitySettings.pixelLightCount = 2;
                     QualitySettings.antiAliasing = 4;
                     Application.targetFrameRate = 60;
                     break;
-                default:
-                    QualitySettings.shadows = ShadowQuality.HardOnly;
-                    QualitySettings.shadowDistance = 70f;
+                default: // Medium
+                    QualitySettings.shadows = UnityEngine.ShadowQuality.All;
+                    QualitySettings.shadowDistance = 65f;
                     QualitySettings.lodBias = 1f;
                     QualitySettings.pixelLightCount = 1;
                     QualitySettings.antiAliasing = 2;
                     Application.targetFrameRate = 60;
                     break;
             }
+            ApplyPipelinePreset(q);
             QualitySettings.anisotropicFiltering = q == 0
                 ? AnisotropicFiltering.Disable
                 : AnisotropicFiltering.Enable;
@@ -249,14 +259,76 @@ namespace DeliveryLife
             if (performance != null)
             {
                 if (performance.bootstrap == null) performance.bootstrap = this;
-                performance.NotifyQualityChanged(q);
+                performance.currentQuality = q;
             }
+        }
+
+        /// <summary>
+        /// URP preset table (renderScale / shadow map / cascades /
+        /// MSAA / HDR / soft shadows). Applied to a cloned pipeline
+        /// asset so authored Mobile/PC assets stay untouched.
+        /// </summary>
+        private void ApplyPipelinePreset(int q)
+        {
+            var active = GraphicsSettings.currentRenderPipeline
+                as UniversalRenderPipelineAsset;
+            if (active == null) return;
+            if (_pipelineClone == null)
+            {
+                _pipelineClone = Instantiate(active);
+                _pipelineClone.name = active.name + "_RuntimePreset";
+                GraphicsSettings.defaultRenderPipeline = _pipelineClone;
+            }
+            switch (q)
+            {
+                case 0:
+                    _pipelineClone.renderScale = 0.65f;
+                    _pipelineClone.shadowDistance = 35f;
+                    _pipelineClone.shadowCascadeCount = 1;
+                    _pipelineClone.mainLightShadowmapResolution = 1024;
+                    _pipelineClone.msaaSampleCount = 1;
+                    _pipelineClone.supportsHDR = false;
+                    SetSoftShadows(false);
+                    break;
+                case 2:
+                    _pipelineClone.renderScale = 1f;
+                    _pipelineClone.shadowDistance = 110f;
+                    _pipelineClone.shadowCascadeCount = 4;
+                    _pipelineClone.mainLightShadowmapResolution = 2048;
+                    _pipelineClone.msaaSampleCount = 4;
+                    _pipelineClone.supportsHDR = true;
+                    SetSoftShadows(true);
+                    break;
+                default:
+                    _pipelineClone.renderScale = 0.85f;
+                    _pipelineClone.shadowDistance = 65f;
+                    _pipelineClone.shadowCascadeCount = 2;
+                    _pipelineClone.mainLightShadowmapResolution = 2048;
+                    _pipelineClone.msaaSampleCount = 2;
+                    _pipelineClone.supportsHDR = true;
+                    SetSoftShadows(true);
+                    break;
+            }
+        }
+
+        // supportsSoftShadows is read-only in the URP API; the backing
+        // serialized field on our runtime clone is set via reflection.
+        private void SetSoftShadows(bool soft)
+        {
+            if (_pipelineClone == null) return;
+            var field = typeof(UniversalRenderPipelineAsset).GetField(
+                "m_SoftShadowsSupported",
+                System.Reflection.BindingFlags.NonPublic
+                | System.Reflection.BindingFlags.Instance);
+            if (field != null) field.SetValue(_pipelineClone, soft);
         }
 
         /// <summary>Settings-screen entry point: apply + persist quality.</summary>
         public void SetQuality(int quality)
         {
             ApplyQuality(quality);
+            if (performance != null)
+                performance.NotifyManualQuality(CurrentQuality);
             if (save != null && save.Data != null)
             {
                 save.Data.graphicsQuality = CurrentQuality;

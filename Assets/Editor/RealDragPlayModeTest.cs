@@ -48,6 +48,8 @@ namespace DeliveryLife.EditorTools
         static Vector2 stickCenterPx;
         static float stickRadiusPx;
         static bool screenshotTaken;
+        static int cashBeforeOrder;
+        static int routeVersionBeforePickup;
 
         static void Log(string s)
         {
@@ -305,6 +307,109 @@ namespace DeliveryLife.EditorTools
                         "still moving after gas release: "
                         + GameBootstrap.Instance.vehicle.SpeedMs.ToString("F2") + " m/s");
                     DispatchUp(stickPed, stickDragTarget);
+                    Next(10);
+                    return;
+
+                // ---- delivery loop (reconstruction v1.1) ----
+                // Real taps for accept/interact; vehicle is positioned
+                // at pickup/dropoff zones with ResetToSpawn between
+                // legs (driving itself is verified by phases 4-9 with
+                // real pointer drags; this verifies the order/GPS/
+                // reward state machine through the real UI path).
+                case 10: // wait for an offer, tap Accept
+                    var orders = GameBootstrap.Instance.orders;
+                    if (orders == null) { Check(false, "order manager present"); Finish(); return; }
+                    if (orders.HasActiveOrder) { Next(11); return; }
+                    if (orders.Offered == null)
+                    {
+                        if (Elapsed > 40) { Check(false, "order offered"); Finish(); }
+                        return;
+                    }
+                    cashBeforeOrder = GameBootstrap.Instance.save.Data.cash;
+                    Button accept = FindButtonWithText("Accept");
+                    if (accept == null)
+                    {
+                        if (Elapsed > 40) { Check(false, "accept button found"); Finish(); }
+                        return;
+                    }
+                    TapAt(CenterPx(accept.transform as RectTransform), "Accept offer");
+                    Next(11);
+                    return;
+                case 11: // accepted + GPS road route, then go to pickup
+                    if (GameElapsed < 1.0f) return;
+                    var ord = GameBootstrap.Instance.orders;
+                    Check(ord.HasActiveOrder && ord.Current != null
+                        && ord.Current.state == OrderState.Accepted,
+                        "order accepted via real tap (state="
+                        + (ord.Current != null ? ord.Current.state.ToString() : "null") + ")");
+                    Check(ord.Current != null && ord.Current.deadlineSeconds >= 60f,
+                        "deadline legal (>=60s, got "
+                        + (ord.Current != null ? ord.Current.deadlineSeconds.ToString("F0") : "?") + "s)");
+                    var gps = GameBootstrap.Instance.gps;
+                    Check(gps != null && gps.HasRoadRoute && gps.RoutePoints.Count >= 2,
+                        "GPS road route to restaurant (road="
+                        + (gps != null && gps.HasRoadRoute) + " points="
+                        + (gps != null ? gps.RoutePoints.Count : 0) + ")");
+                    routeVersionBeforePickup = gps != null ? gps.RouteVersion : -1;
+                    if (ord.Current == null || ord.Current.pickupPoint == null)
+                    { Check(false, "pickup point present"); Finish(); return; }
+                    GameBootstrap.Instance.vehicle.ResetToSpawn(
+                        ord.Current.pickupPoint.position + Vector3.up * 0.6f,
+                        Quaternion.identity);
+                    Next(12);
+                    return;
+                case 12: // tap Interact at restaurant
+                    if (GameElapsed < 1.0f) return;
+                    Button interact = FindNamedButton("InteractButton");
+                    if (interact == null) { Check(false, "interact button found"); Finish(); return; }
+                    TapAt(CenterPx(interact.transform as RectTransform), "Interact pickup");
+                    Next(13);
+                    return;
+                case 13: // collected + rerouted, go to customer
+                    if (GameElapsed < 1.0f) return;
+                    var ord2 = GameBootstrap.Instance.orders;
+                    Check(ord2.Current != null
+                        && ord2.Current.state == OrderState.Collected,
+                        "order collected via real tap (state="
+                        + (ord2.Current != null ? ord2.Current.state.ToString() : "null") + ")");
+                    var gps2 = GameBootstrap.Instance.gps;
+                    Check(gps2 != null && gps2.RouteVersion != routeVersionBeforePickup
+                        && gps2.HasRoadRoute,
+                        "GPS recalculated to customer (routeVersion "
+                        + routeVersionBeforePickup + "->"
+                        + (gps2 != null ? gps2.RouteVersion : -1) + ")");
+                    if (ord2.Current == null || ord2.Current.dropoffPoint == null)
+                    { Check(false, "dropoff point present"); Finish(); return; }
+                    GameBootstrap.Instance.vehicle.ResetToSpawn(
+                        ord2.Current.dropoffPoint.position + Vector3.up * 0.6f,
+                        Quaternion.identity);
+                    Next(14);
+                    return;
+                case 14: // tap Interact at customer
+                    if (GameElapsed < 1.0f) return;
+                    Button interact2 = FindNamedButton("InteractButton");
+                    if (interact2 == null) { Check(false, "interact button found (handover)"); Finish(); return; }
+                    TapAt(CenterPx(interact2.transform as RectTransform), "Interact handover");
+                    Next(16);
+                    return;
+                case 16: // result screen + reward
+                    if (GameElapsed < 1.5f) return;
+                    var ord3 = GameBootstrap.Instance.orders;
+                    Check(ord3.Current == null && ord3.LastSettlement != null
+                        && ord3.LastSettlement.netPayout > 0,
+                        "delivery settled with reward (net="
+                        + (ord3.LastSettlement != null
+                            ? ord3.LastSettlement.netPayout.ToString() : "null") + ")");
+                    int cashAfter = GameBootstrap.Instance.save.Data.cash;
+                    Check(cashAfter > cashBeforeOrder,
+                        "cash increased " + cashBeforeOrder + "->" + cashAfter);
+                    Check(UIManager.Instance != null
+                        && UIManager.Instance.Current == ScreenId.Success,
+                        "delivery result screen shown (current="
+                        + (UIManager.Instance != null
+                            ? UIManager.Instance.Current.ToString() : "null") + ")");
+                    Check(Application.version == "1.1.0",
+                        "version 1.1.0 (Application.version=" + Application.version + ")");
                     Finish();
                     return;
             }

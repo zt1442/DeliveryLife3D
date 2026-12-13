@@ -109,20 +109,29 @@ namespace DeliveryLife.EditorTools
                 Check(persistent >= 90, "persistent UI listeners (" + persistent + ")");
 
                 var canvas = FindAll<Canvas>();
-                Check(canvas.Length == 1, "one Canvas");
-                var scaler = canvas.Length > 0 ? canvas[0].GetComponent<CanvasScaler>() : null;
-                Check(scaler != null && scaler.referenceResolution == new Vector2(1920f, 1080f),
-                    "canvas scaler 1920x1080 landscape");
+                Check(canvas.Length == 2,
+                    "two canvases (static screens + dynamic HUD, found "
+                    + canvas.Length + ")");
+                bool scalerOk = canvas.Length > 0;
+                foreach (var c in canvas)
+                {
+                    var sc = c.GetComponent<CanvasScaler>();
+                    if (sc == null
+                        || sc.referenceResolution != new Vector2(1920f, 1080f))
+                        scalerOk = false;
+                }
+                Check(scalerOk, "canvas scalers 1920x1080 landscape");
 
                 // PanelFor relies on Awake-built lookup (not run in edit mode).
                 var huds = FindAll<HudController>();
                 var hud = huds.Length > 0 ? huds[0] : null;
                 Check(hud != null && hud.minimapImage != null && hud.minimapImage.texture != null,
-                    "minimap RenderTexture assigned to HUD");
+                    "static minimap texture assigned to HUD");
                 var miniCams = 0;
                 foreach (var cam in FindAll<Camera>())
                     if (cam.targetTexture != null) miniCams++;
-                Check(miniCams >= 1, "minimap camera with RenderTexture");
+                Check(miniCams == 0,
+                    "no minimap camera (static map, RT cameras=" + miniCams + ")");
 
                 // City content.
                 var points = FindAll<DeliveryPoint>();
@@ -320,6 +329,58 @@ namespace DeliveryLife.EditorTools
                 Check(missingMaterials == 0,
                     "no missing materials (" + missingMaterials + "/"
                     + rendererCount + " renderers)");
+
+                // ---- Reconstruction v1.1 budgets ----
+                int enabledRenderers = 0, shadowCasters = 0, mergedChunks = 0;
+                foreach (var renderer in FindAll<Renderer>())
+                {
+                    if (renderer.enabled && renderer.gameObject.activeInHierarchy)
+                    {
+                        enabledRenderers++;
+                        if (renderer.shadowCastingMode
+                            != UnityEngine.Rendering.ShadowCastingMode.Off)
+                            shadowCasters++;
+                    }
+                    if (renderer.gameObject.name.StartsWith("Chunk_",
+                            StringComparison.Ordinal))
+                        mergedChunks++;
+                }
+                Check(mergedChunks >= 50,
+                    "chunk-merged static meshes present (" + mergedChunks + ")");
+                Check(enabledRenderers < 3500,
+                    "enabled renderer budget <3500 (was 6013, now "
+                    + enabledRenderers + ")");
+                Check(shadowCasters < 3500,
+                    "shadow caster budget <3500 (was 5829, now "
+                    + shadowCasters + ")");
+                int poppins = 0, textCount = 0;
+                foreach (var text in FindAll<Text>())
+                {
+                    textCount++;
+                    if (text.font != null
+                        && text.font.name.StartsWith("Poppins",
+                            StringComparison.Ordinal))
+                        poppins++;
+                }
+                Check(textCount > 0 && poppins == textCount,
+                    "all UI text uses Poppins (" + poppins + "/" + textCount + ")");
+                Check(Application.version == "1.1.0"
+                    || PlayerSettings.bundleVersion == "1.1.0",
+                    "version 1.1.0 (bundle=" + PlayerSettings.bundleVersion + ")");
+                var traffic = FindAll<TrafficManager>();
+                Check(traffic.Length == 1
+                    && traffic[0].pedestrianVariants != null
+                    && traffic[0].pedestrianVariants.Count >= 3,
+                    "pedestrian variants wired ("
+                    + (traffic.Length > 0 && traffic[0].pedestrianVariants != null
+                        ? traffic[0].pedestrianVariants.Count : 0) + ")");
+                // Pedestrian prefabs are not in the scene; check the
+                // controller asset + prefab animators instead.
+                var pedController = AssetDatabase.LoadAssetAtPath<
+                    UnityEditor.Animations.AnimatorController>(
+                    "Assets/Settings/PedestrianAnimator.controller");
+                Check(pedController != null,
+                    "pedestrian AnimatorController authored");
 
                 int totalObjects = UnityEngine.Object.FindObjectsByType<GameObject>(
                     FindObjectsInactive.Include, FindObjectsSortMode.None).Length;

@@ -21,17 +21,49 @@ namespace DeliveryLife.EditorTools
     /// </summary>
     public static partial class SceneBuilder
     {
-        static Font uiFont;
+        // Reconstruction v1.1 typography: Poppins (SIL OFL, staged in
+        // ThirdParty/GoogleFonts) via legacy Text. TextMeshPro is not
+        // in the package manifest; adding it would mean converting
+        // 323 Texts + every screen field type for marginal gain over
+        // dynamic-font Poppins at these sizes — decision documented in
+        // docs/UI_RECONSTRUCTION.md. Regular = body, SemiBold = bold,
+        // ExtraBold = display/logo sizes.
+        static Font uiFont, uiFontBold, uiFontDisplay;
+        static Font LoadUiFont(string file)
+        {
+            var font = AssetDatabase.LoadAssetAtPath<Font>(
+                "Assets/ThirdParty/GoogleFonts/Poppins/" + file);
+            if (font == null)
+            {
+                Debug.LogWarning("[SceneBuilder] Poppins missing: " + file
+                    + " (builtin fallback)");
+                font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            }
+            return font;
+        }
         static Font UiFont
         {
             get
             {
-                if (uiFont == null)
-                {
-                    uiFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-                    if (uiFont == null) uiFont = Resources.GetBuiltinResource<Font>("Arial.ttf");
-                }
+                if (uiFont == null) uiFont = LoadUiFont("Poppins-Regular.ttf");
                 return uiFont;
+            }
+        }
+        static Font UiFontBold
+        {
+            get
+            {
+                if (uiFontBold == null) uiFontBold = LoadUiFont("Poppins-SemiBold.ttf");
+                return uiFontBold;
+            }
+        }
+        static Font UiFontDisplay
+        {
+            get
+            {
+                if (uiFontDisplay == null)
+                    uiFontDisplay = LoadUiFont("Poppins-ExtraBold.ttf");
+                return uiFontDisplay;
             }
         }
 
@@ -170,10 +202,12 @@ namespace DeliveryLife.EditorTools
             var go = new GameObject(name, typeof(RectTransform));
             go.transform.SetParent(parent, false);
             var text = go.AddComponent<Text>();
-            text.font = UiFont;
+            // Real Poppins weights instead of faux bold.
+            text.font = size >= 56 ? UiFontDisplay
+                : bold ? UiFontBold : UiFont;
             text.text = content;
             text.fontSize = size;
-            text.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
+            text.fontStyle = FontStyle.Normal;
             text.color = color;
             text.alignment = align;
             text.raycastTarget = false;
@@ -548,6 +582,20 @@ namespace DeliveryLife.EditorTools
             scaler.matchWidthOrHeight = 0.5f;
             canvasGo.AddComponent<GraphicRaycaster>();
 
+            // Dynamic/static canvas split (v1.1): HUD text updates
+            // every 0.1 s; on its own canvas they no longer rebuild
+            // the batch for all 33 menu screens.
+            var hudCanvasGo = new GameObject("HudCanvas", typeof(RectTransform));
+            var hudCanvas = hudCanvasGo.AddComponent<Canvas>();
+            hudCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            hudCanvas.sortingOrder = 10;
+            var hudScaler = hudCanvasGo.AddComponent<CanvasScaler>();
+            hudScaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            hudScaler.referenceResolution = new Vector2(1920f, 1080f);
+            hudScaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            hudScaler.matchWidthOrHeight = 0.5f;
+            hudCanvasGo.AddComponent<GraphicRaycaster>();
+
             var managerGo = new GameObject("UIManager");
             var manager = managerGo.AddComponent<UIManager>();
             manager.screens = new List<ScreenPanel>();
@@ -555,7 +603,7 @@ namespace DeliveryLife.EditorTools
             foreach (var def in ScreenDefs())
             {
                 ScreenPanel panel;
-                if (def.id == ScreenId.Hud) panel = BuildHud(canvasGo.transform, def);
+                if (def.id == ScreenId.Hud) panel = BuildHud(hudCanvasGo.transform, def);
                 else if (def.id == ScreenId.MainMenu) panel = BuildMainMenu(canvasGo.transform, def);
                 else panel = BuildScreen(canvasGo.transform, def);
                 manager.screens.Add(panel);
@@ -855,7 +903,7 @@ namespace DeliveryLife.EditorTools
                     var go = new GameObject(f.Name, typeof(RectTransform));
                     go.transform.SetParent(frame.transform, false);
                     var raw = go.AddComponent<RawImage>();
-                    raw.texture = minimapRT;
+                    raw.texture = null; // static map assigned in Optimize pass
                     raw.raycastTarget = false;
                     Stretch(raw.rectTransform, 16f);
                     f.SetValue(panel, raw);
@@ -1369,7 +1417,7 @@ namespace DeliveryLife.EditorTools
             // Bottom-right of the main menu; MainMenuScreen.Refresh sets
             // "v" + Application.version so Harry can confirm which APK
             // he installed (added after the 1.0.0 joystick confusion).
-            panel.versionText = MakeText(safe, "VersionText", "v1.0.1", 30,
+            panel.versionText = MakeText(safe, "VersionText", "v1.1.0", 30,
                 new Color(1f, 1f, 1f, 0.95f), true, TextAnchor.MiddleRight);
             Place(panel.versionText.rectTransform, new Vector2(1f, 0f),
                 new Vector2(-120f, 44f), new Vector2(220f, 44f));
@@ -1552,7 +1600,7 @@ namespace DeliveryLife.EditorTools
             var rawGo = new GameObject("MinimapImage", typeof(RectTransform));
             rawGo.transform.SetParent(mapFrame.transform, false);
             panel.minimapImage = rawGo.AddComponent<RawImage>();
-            panel.minimapImage.texture = minimapRT;
+            panel.minimapImage.texture = null; // static map in Optimize pass
             panel.minimapImage.raycastTarget = false;
             Stretch(panel.minimapImage.rectTransform, 18f);
             var arrowIcon = MakeIcon(mapFrame.transform, "arrow_up", ColGold, 44f);

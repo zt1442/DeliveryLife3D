@@ -28,7 +28,6 @@ namespace DeliveryLife.EditorTools
         static GameConfig gameConfig;
         static List<VehicleConfig> vehicleConfigs = new List<VehicleConfig>();
         static List<DistrictConfig> districtConfigs = new List<DistrictConfig>();
-        static RenderTexture minimapRT;
 
         // Wired during scene build, consumed by UI builder / services wiring.
         static InputReader inputReader;
@@ -41,6 +40,10 @@ namespace DeliveryLife.EditorTools
             {
                 Debug.Log("[SceneBuilder] BuildAll started");
                 EnsureFolders();
+                // Merge/measure steps need CPU mesh data; shipped
+                // scene gets non-readable meshes (see Optimize).
+                SetImportedMeshReadability(true);
+                ApplyTextureImportSettings();
                 // Start from an empty scene so deleting authored assets is safe.
                 EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
                 WipeAuthoredAssets();
@@ -48,9 +51,10 @@ namespace DeliveryLife.EditorTools
                 BuildMaterials();
                 BuildConfigs();
                 BuildPrefabs();
-                BuildMinimapTexture();
                 BuildScene();
                 SetupProjectSettings();
+                SetGeneratedMeshesNonReadable();
+                SetImportedMeshReadability(false);
                 AssetDatabase.SaveAssets();
                 AssetDatabase.Refresh();
                 int objects = UnityEngine.Object.FindObjectsByType<GameObject>(
@@ -188,14 +192,23 @@ namespace DeliveryLife.EditorTools
             gameConfig.employeeIncomePerHour = 90; gameConfig.employeeSalaryPerHour = 35;
             AssetDatabase.CreateAsset(gameConfig, SoDir + "/GameConfig.asset");
 
-            // type, name, price, level, maxSpeed m/s, accel, brake, turn, capacity, energy, paint
-            AddVehicle(VehicleType.Bicycle, "Bicycle", 0, 1, 7f, 4f, 8f, 95f, 1f, 100f, "#2478ED");
-            AddVehicle(VehicleType.EBike, "E-Bike", 1500, 2, 9.5f, 5.5f, 9f, 95f, 1f, 120f, "#24B878");
-            AddVehicle(VehicleType.Scooter, "Scooter", 4000, 3, 12f, 6.5f, 10f, 85f, 2f, 140f, "#FFC344");
-            AddVehicle(VehicleType.Motorcycle, "Motorcycle", 8500, 4, 16f, 9f, 12f, 80f, 2f, 160f, "#EF5350");
-            AddVehicle(VehicleType.Car, "Car", 18000, 5, 18f, 7f, 12f, 62f, 3f, 220f, "#2AA8A0");
-            AddVehicle(VehicleType.Van, "Van", 35000, 6, 16f, 5.5f, 11f, 50f, 5f, 300f, "#F4F7FC");
-            AddVehicle(VehicleType.Drone, "Drone", 60000, 7, 15f, 8f, 10f, 120f, 1f, 90f, "#7C4DBD");
+            // type, name, price, level, maxSpeed, accel, brake, turn,
+            // capacity, energy, paint, grip, reverse, wheelR, lock,
+            // wheelbase, coast, throttleCurve
+            AddVehicle(VehicleType.Bicycle, "Bicycle", 0, 1, 7f, 4f, 8f, 95f, 1f, 100f, "#2478ED",
+                9f, 3f, 0.34f, 34f, 1.08f, 1.4f, 1.12f);
+            AddVehicle(VehicleType.EBike, "E-Bike", 1500, 2, 9.5f, 5.5f, 9f, 95f, 1f, 120f, "#24B878",
+                9.5f, 3f, 0.34f, 34f, 1.1f, 1.2f, 1.08f);
+            AddVehicle(VehicleType.Scooter, "Scooter", 4000, 3, 12f, 6.5f, 10f, 85f, 2f, 140f, "#FFC344",
+                10f, 3.5f, 0.28f, 30f, 1.25f, 1.6f, 1.1f);
+            AddVehicle(VehicleType.Motorcycle, "Motorcycle", 8500, 4, 16f, 9f, 12f, 80f, 2f, 160f, "#EF5350",
+                10.5f, 3.5f, 0.32f, 28f, 1.4f, 1.8f, 1.15f);
+            AddVehicle(VehicleType.Car, "Car", 18000, 5, 18f, 7f, 12f, 62f, 3f, 220f, "#2AA8A0",
+                11f, 4f, 0.33f, 32f, 2.6f, 2.0f, 1.1f);
+            AddVehicle(VehicleType.Van, "Van", 35000, 6, 16f, 5.5f, 11f, 50f, 5f, 300f, "#F4F7FC",
+                10f, 4f, 0.36f, 30f, 3.2f, 2.2f, 1.12f);
+            AddVehicle(VehicleType.Drone, "Drone", 60000, 7, 15f, 8f, 10f, 120f, 1f, 90f, "#7C4DBD",
+                6f, 6f, 0.15f, 45f, 0.6f, 3f, 1f);
 
             AddDistrict("neighborhood", "Neighborhood", 1, 0, true);
             AddDistrict("food", "Food District", 2, 3000, false);
@@ -206,12 +219,17 @@ namespace DeliveryLife.EditorTools
         }
 
         static void AddVehicle(VehicleType type, string display, int price, int level,
-            float speed, float accel, float brake, float turn, float capacity, float energy, string paint)
+            float speed, float accel, float brake, float turn, float capacity, float energy, string paint,
+            float grip, float reverse, float wheelRadius, float lockDeg,
+            float wheelbase, float coast, float throttleCurve)
         {
             var c = ScriptableObject.CreateInstance<VehicleConfig>();
             c.type = type; c.displayName = display; c.price = price; c.requiredLevel = level;
             c.maxSpeed = speed; c.acceleration = accel; c.brakeForce = brake; c.turnSpeed = turn;
             c.capacity = capacity; c.energyCapacity = energy; c.paintColor = Palette.Hex(paint);
+            c.grip = grip; c.maxReverseSpeed = reverse; c.wheelRadius = wheelRadius;
+            c.steeringLockDeg = lockDeg; c.wheelbase = wheelbase;
+            c.coastDeceleration = coast; c.throttleCurve = throttleCurve;
             AssetDatabase.CreateAsset(c, SoDir + "/Vehicle_" + type + ".asset");
             vehicleConfigs.Add(c);
         }
@@ -225,12 +243,8 @@ namespace DeliveryLife.EditorTools
             districtConfigs.Add(d);
         }
 
-        static void BuildMinimapTexture()
-        {
-            minimapRT = new RenderTexture(512, 512, 16, RenderTextureFormat.ARGB32)
-            { name = "MinimapRT" };
-            AssetDatabase.CreateAsset(minimapRT, "Assets/Settings/MinimapRT.renderTexture");
-        }
+        // Static minimap texture is drawn in SceneBuilder.Optimize
+        // (BuildStaticMinimap); the old per-frame MinimapRT camera is gone.
 
         // ------------------------------------------------------------ project settings
         static void SetupProjectSettings()
@@ -251,49 +265,85 @@ namespace DeliveryLife.EditorTools
                 SetInt(ps, "defaultScreenOrientation", 4); // LandscapeLeft
                 SetInt(ps, "defaultScreenWidthWeb", 1280);
                 SetInt(ps, "defaultScreenHeightWeb", 720);
+                // Legacy Input only (InputSystem package removed v1.1);
+                // WASD/arrows/gamepad axes come from InputManager.
+                SetInt(ps, "activeInputHandler", 0);
+                // Sane WASM memory: 64 MB initial, geometric growth,
+                // 1024 MB cap (was 32 MB initial / 2048 MB cap).
+                SetInt(ps, "webGLInitialMemorySize", 64);
+                SetInt(ps, "webGLMaximumMemorySize", 1024);
+                SetInt(ps, "webGLMemorySize", 64);
+                // Strip unused mesh components (UV3/4, tangents where unused).
+                var stripMesh = ps.FindProperty("stripUnusedMeshComponents");
+                if (stripMesh != null) stripMesh.boolValue = true;
                 ps.ApplyModifiedPropertiesWithoutUndo();
             }
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.gigglegalaxy.deliverylife3d");
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Standalone, "com.gigglegalaxy.deliverylife3d");
-            // 1.0.1: frictionless-capsule fix (bicycle could not move).
-            PlayerSettings.bundleVersion = "1.0.1";
-            PlayerSettings.Android.bundleVersionCode = 2;
-            try { PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Brotli; }
-            catch (Exception e) { Debug.LogWarning("[SceneBuilder] WebGL compression: " + e.Message); }
+            // v1.1.0 reconstruction vertical slice.
+            PlayerSettings.bundleVersion = "1.1.0";
+            PlayerSettings.Android.bundleVersionCode = 3;
+            try
+            {
+                PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Brotli;
+                PlayerSettings.WebGL.template = "PROJECT:DeliveryLife";
+                PlayerSettings.WebGL.decompressionFallback = true;
+                PlayerSettings.WebGL.dataCaching = true;
+                PlayerSettings.SetManagedStrippingLevel(
+                    UnityEditor.Build.NamedBuildTarget.WebGL,
+                    ManagedStrippingLevel.Medium);
+                PlayerSettings.SetManagedStrippingLevel(
+                    UnityEditor.Build.NamedBuildTarget.Android,
+                    ManagedStrippingLevel.Medium);
+            }
+            catch (Exception e) { Debug.LogWarning("[SceneBuilder] WebGL settings: " + e.Message); }
 
             // URP asset (Mobile) as the global pipeline.
             var urp = AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>("Assets/Settings/Mobile_RPAsset.asset");
             if (urp != null) GraphicsSettings.defaultRenderPipeline = urp;
-            // ART POLISH (Workstream B, lighting): soft shadows on, 4
-            // cascades, 2048 main-light map. City is 190m wide; the template
-            // 50m URP shadow distance left everything beyond it sampling as
-            // shadowed in overview views, so keep 130m. Sun/ambient/post
-            // volume live in SceneBuilder.City.cs BuildCamerasAndLights.
-            foreach (string rpPath in new[]
-                     { "Assets/Settings/Mobile_RPAsset.asset", "Assets/Settings/PC_RPAsset.asset" })
-            {
-                var rp = AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>(rpPath);
-                if (rp == null) continue;
-                var so = new SerializedObject(rp);
-                var dist = so.FindProperty("m_ShadowDistance");
-                if (dist != null) dist.floatValue = 130f;
-                var cascades = so.FindProperty("m_ShadowCascadeCount");
-                if (cascades != null) cascades.intValue = 4;
-                var res = so.FindProperty("m_MainLightShadowmapResolution");
-                if (res != null) res.intValue = 2048;
-                var soft = so.FindProperty("m_SoftShadowsSupported");
-                if (soft != null) soft.boolValue = true;
-                var addRes = so.FindProperty("m_AdditionalLightsShadowmapResolution");
-                if (addRes != null) addRes.intValue = 1024;
-                so.ApplyModifiedPropertiesWithoutUndo();
-                EditorUtility.SetDirty(rp);
-            }
+            // Reconstruction v1.1 quality presets: authored base values
+            // per RP asset (Mobile = Low/Medium base, PC = High base);
+            // GameBootstrap.ApplyPipelinePreset applies the exact
+            // Low/Medium/High table to a runtime clone at startup.
+            ConfigureRpAsset("Assets/Settings/Mobile_RPAsset.asset",
+                renderScale: 0.85f, shadowDistance: 65f, cascades: 2,
+                shadowRes: 2048, msaa: 2, hdr: true, soft: true);
+            ConfigureRpAsset("Assets/Settings/PC_RPAsset.asset",
+                renderScale: 1f, shadowDistance: 110f, cascades: 4,
+                shadowRes: 2048, msaa: 4, hdr: true, soft: true);
 
             SetupQualityLevels();
             EditorBuildSettings.scenes = new[]
             {
                 new EditorBuildSettingsScene(ScenePath, true)
             };
+        }
+
+        static void ConfigureRpAsset(string path, float renderScale,
+            float shadowDistance, int cascades, int shadowRes, int msaa,
+            bool hdr, bool soft)
+        {
+            var rp = AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>(path);
+            if (rp == null) return;
+            var so = new SerializedObject(rp);
+            void SetF(string n, float v)
+            { var p = so.FindProperty(n); if (p != null) p.floatValue = v; }
+            void SetI(string n, int v)
+            { var p = so.FindProperty(n); if (p != null) p.intValue = v; }
+            void SetB(string n, bool v)
+            { var p = so.FindProperty(n); if (p != null) p.boolValue = v; }
+            SetF("m_RenderScale", renderScale);
+            SetF("m_ShadowDistance", shadowDistance);
+            SetI("m_ShadowCascadeCount", cascades);
+            SetI("m_MainLightShadowmapResolution", shadowRes);
+            SetI("m_AdditionalLightsShadowmapResolution", 512);
+            SetI("m_MSAA", msaa);
+            SetB("m_SupportsHDR", hdr);
+            SetB("m_SoftShadowsSupported", soft);
+            SetB("m_SupportsCameraDepthTexture", false);
+            SetB("m_SupportsCameraOpaqueTexture", false);
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(rp);
         }
 
         static void SetInt(SerializedObject so, string prop, int value)
@@ -328,7 +378,7 @@ namespace DeliveryLife.EditorTools
                         pipe.objectReferenceValue = (i == 2 && pc != null) ? pc : mobile;
                     var shadowDist = el.FindPropertyRelative("shadowDistance");
                     if (shadowDist != null)
-                        shadowDist.floatValue = i == 0 ? 35f : i == 1 ? 85f : 140f;
+                        shadowDist.floatValue = i == 0 ? 35f : i == 1 ? 65f : 110f;
                     var lodBias = el.FindPropertyRelative("lodBias");
                     if (lodBias != null)
                         lodBias.floatValue = i == 0 ? 0.7f : i == 1 ? 1.1f : 1.6f;

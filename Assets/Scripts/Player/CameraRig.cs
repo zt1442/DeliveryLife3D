@@ -3,14 +3,12 @@ using UnityEngine;
 namespace DeliveryLife
 {
     /// <summary>
-    /// Elevated third-person follow camera (polished vertical slice).
-    /// Framing defaults (asserted by QAHarness): offset (0, 6.4, -8.6) =
-    /// distance 10.7 m, pitch 36.6 deg, height 6.4 m, FOV 52. The old
-    /// (0, 14, -13) / 19.1 m / 47 deg / FOV 55 framing made courier+bike
-    /// tiny and near top-down in Screenshots/gameplay.jpg; the new defaults
-    /// make the courier ~1.9x larger in frame while keeping road, signals
-    /// and the GPS ribbon visible. Legacy serialized values are migrated
-    /// in Awake so the authored scene picks this up without a rebuild.
+    /// Third-person follow camera (reconstruction v1.1 brief framing).
+    /// Framing defaults (asserted by QAHarness): offset (0, 4.0, -5.6) =
+    /// distance 6.9 m, pitch 35.5 deg, height 4.0 m, FOV 60 — inside the
+    /// brief range (distance 6-7 m, height 3.5-4.5 m, FOV 58-62).
+    /// Vehicle profiles pull back for car/van, tighten for drone.
+    /// Legacy serialized values are migrated in Awake.
     /// Critically-damped SmoothDamp follow, heading follow with look-ahead
     /// into turns, subtle speed FOV/distance, sphere-cast collision
     /// pull-in (fast in, slow release), orbit/zoom/recenter, trauma shake
@@ -25,27 +23,27 @@ namespace DeliveryLife
         public VehicleController vehicle;
         public SaveService save;
 
-        [Header("Framing (dist 10.7m, pitch 36.6deg, height 6.4m)")]
-        public Vector3 offset = new Vector3(0f, 6.4f, -8.6f);
+        [Header("Framing (dist 6.9m, pitch 35.5deg, height 4.0m, FOV 60)")]
+        public Vector3 offset = new Vector3(0f, 4.0f, -5.6f);
         public Vector3 lookOffset = new Vector3(0f, 1.15f, 0f);
         public float positionSmoothTime = 0.14f;
         public float rotationSmooth = 9f;
-        public float baseFieldOfView = 52f;
+        public float baseFieldOfView = 60f;
 
         [Header("Orbit / zoom")]
         public float orbitSensitivity = 0.35f;
         public float minPitch = 22f;
         public float maxPitch = 62f;
-        public float minDistance = 6.5f;
-        public float maxDistance = 20f;
+        public float minDistance = 4.5f;
+        public float maxDistance = 11f;
         public float zoomSpeed = 2.5f;
         public bool followHeading = true;
         public float headingFollowRate = 1.6f;
         public float manualOrbitHoldSeconds = 3f;
 
         [Header("Speed feel (subtle)")]
-        public float speedFovBoost = 6f;
-        public float speedDistanceBoost = 1.6f;
+        public float speedFovBoost = 4f;
+        public float speedDistanceBoost = 0.9f;
         public float speedPitchDrop = 3f;
         public float lookAheadMeters = 3.2f;
         public float turnYawLeadDegrees = 11f;
@@ -118,10 +116,12 @@ namespace DeliveryLife
         /// <summary>Replace exactly the pre-polish serialized values; respect others.</summary>
         private void MigrateLegacyFraming()
         {
-            if ((offset - new Vector3(0f, 14f, -13f)).sqrMagnitude < 0.001f)
-                offset = new Vector3(0f, 6.4f, -8.6f);
-            if (minDistance >= 10f) minDistance = 6.5f;
-            if (maxDistance >= 28f) maxDistance = 20f;
+            if ((offset - new Vector3(0f, 14f, -13f)).sqrMagnitude < 0.001f
+                || (offset - new Vector3(0f, 6.4f, -8.6f)).sqrMagnitude < 0.001f)
+                offset = new Vector3(0f, 4.0f, -5.6f);
+            if (Mathf.Approximately(baseFieldOfView, 52f)) baseFieldOfView = 60f;
+            if (minDistance >= 6f) minDistance = 4.5f;
+            if (maxDistance >= 14f) maxDistance = 11f;
             if (maxPitch >= 72f) maxPitch = 62f;
             if (Mathf.Approximately(positionSmoothTime, 0.18f)) positionSmoothTime = 0.14f;
         }
@@ -195,9 +195,9 @@ namespace DeliveryLife
             float dist = offset.magnitude;
             float pitch = Mathf.Asin(Mathf.Clamp(offset.y / Mathf.Max(0.01f, dist), -1f, 1f))
                 * Mathf.Rad2Deg;
-            bool ok = dist >= 8.5f && dist <= 12.5f && pitch >= 30f && pitch <= 45f
-                && offset.y >= 4.5f && offset.y <= 8f
-                && baseFieldOfView >= 45f && baseFieldOfView <= 58f
+            bool ok = dist >= 5.8f && dist <= 7.4f && pitch >= 28f && pitch <= 45f
+                && offset.y >= 3.5f && offset.y <= 4.5f
+                && baseFieldOfView >= 58f && baseFieldOfView <= 62f
                 && minDistance <= dist && maxDistance >= dist;
             detail = "distance=" + dist.ToString("0.0") + "m pitch=" + pitch.ToString("0.0")
                 + "deg height=" + offset.y.ToString("0.0") + "m fov=" + baseFieldOfView;
@@ -250,7 +250,8 @@ namespace DeliveryLife
                     1f - Mathf.Exp(-rate * dt));
             }
 
-            float wantedDistance = _distance + (reduced ? 0f : speedNorm * speedDistanceBoost);
+            float wantedDistance = _distance * VehicleDistanceScale()
+                + (reduced ? 0f : speedNorm * speedDistanceBoost);
             float wantedPitch = Mathf.Clamp(
                 _pitch - (reduced ? 0f : speedNorm * speedPitchDrop), minPitch, maxPitch);
             Vector3 lookAnchor = target.position + lookOffset;
@@ -289,7 +290,7 @@ namespace DeliveryLife
             if (_camera == null) _camera = GetComponent<Camera>();
             if (_camera == null) return;
             float wanted = _mode == CameraMode.Follow
-                ? baseFieldOfView + speedNorm * speedFovBoost
+                ? baseFieldOfView + VehicleFovOffset() + speedNorm * speedFovBoost
                 : showcaseFieldOfView;
             _camera.fieldOfView = snap ? wanted
                 : Mathf.MoveTowards(_camera.fieldOfView, wanted, Time.unscaledDeltaTime * 14f);
@@ -346,9 +347,44 @@ namespace DeliveryLife
             ApplyFieldOfView(0f, snap);
         }
 
+        /// <summary>Per-vehicle camera profile: bigger vehicles sit
+        /// further back so the body never fills the frame.</summary>
+        private float VehicleDistanceScale()
+        {
+            if (vehicle == null) return 1f;
+            switch (vehicle.CurrentType)
+            {
+                case VehicleType.Car: return 1.22f;
+                case VehicleType.Van: return 1.32f;
+                case VehicleType.Motorcycle: return 1.08f;
+                case VehicleType.Drone: return 0.9f;
+                default: return 1f; // bicycle / e-bike / scooter
+            }
+        }
+
+        private float VehicleFovOffset()
+        {
+            if (vehicle == null) return 0f;
+            switch (vehicle.CurrentType)
+            {
+                case VehicleType.Car:
+                case VehicleType.Van: return -2f;
+                case VehicleType.Drone: return 2f;
+                default: return 0f;
+            }
+        }
+
         private void HandleOrbitInput(float dt)
         {
-            if (!Input.GetMouseButton(1)) return;
+            // Mouse camera drag: left or right button (desktop). Left
+            // drag is ignored while the pointer is over UI so HUD
+            // buttons/joystick keep priority; touch uses the joystick.
+            bool left = Input.GetMouseButton(0) && Input.touchCount == 0;
+            if (left && UnityEngine.EventSystems.EventSystem.current != null
+                && UnityEngine.EventSystems.EventSystem.current
+                    .IsPointerOverGameObject())
+                left = false;
+            if (!left && !Input.GetMouseButton(1)) return;
             float dx = Input.GetAxis("Mouse X");
             float dy = Input.GetAxis("Mouse Y");
             if (Mathf.Abs(dx) <= 0.0001f && Mathf.Abs(dy) <= 0.0001f) return;

@@ -667,7 +667,8 @@ namespace DeliveryLife.EditorTools
 
             Vector3 desired = rig.ComputeDesiredPosition(Vector3.zero, 0f);
             float dist = desired.magnitude;
-            Check(dist >= 8.5f && dist <= 12.5f && desired.y >= 4.5f && desired.z < 0f,
+            Check(dist >= 5.8f && dist <= 7.4f && desired.y >= 3.5f
+                && desired.y <= 4.5f && desired.z < 0f,
                 "camera desired pose behind/above courier (dist "
                 + dist.ToString("0.0") + "m height " + desired.y.ToString("0.0") + "m)");
 

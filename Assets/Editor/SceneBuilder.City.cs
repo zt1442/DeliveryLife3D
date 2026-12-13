@@ -61,6 +61,7 @@ namespace DeliveryLife.EditorTools
             var services = BuildServices(player);
             var uiManager = BuildUi();
             WireServices(services, player, uiManager);
+            OptimizeScene(city.transform); // reconstruction v1.1 perf pass
 
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene, ScenePath);
@@ -737,12 +738,14 @@ namespace DeliveryLife.EditorTools
         // URP post volume (warm colour grade, subtle bloom/vignette).
         static void BuildCamerasAndLights(Transform player)
         {
-            var rig = Empty(null, "CameraRig", player.position + new Vector3(0f, 6.4f, -8.6f));
+            var rig = Empty(null, "CameraRig", player.position + new Vector3(0f, 4.0f, -5.6f));
             var cam = rig.AddComponent<Camera>();
             cam.tag = "MainCamera";
-            cam.fieldOfView = 52f;
-            cam.nearClipPlane = 0.3f;
-            cam.farClipPlane = 340f;
+            cam.fieldOfView = 60f;
+            cam.nearClipPlane = 0.25f;
+            // City is 190 m + skyline ring; 260 m far + fog end 300 m
+            // keeps the skyline while tightening depth precision.
+            cam.farClipPlane = 260f;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = Palette.Hex("#9FD2F2");
             cam.cullingMask = ~(1 << MinimapLayer);
@@ -750,12 +753,14 @@ namespace DeliveryLife.EditorTools
             var cameraRig = rig.AddComponent<CameraRig>();
             cameraRig.target = player;
             cameraRig.vehicle = vehicleController;
-            // Framing per Workstream C spec (validator-asserted): offset
-            // (0,6.4,-8.6) = 10.7m / 36.6deg pitch, FOV 52 — courier+bike
-            // ~1.9x larger than the old (0,14,-13) framing.
-            cameraRig.offset = new Vector3(0f, 6.4f, -8.6f);
+            // Reconstruction brief framing (validator-asserted):
+            // offset (0,4.0,-5.6) = 6.9m distance, 4.0m height,
+            // 35.5deg pitch, FOV 60.
+            cameraRig.offset = new Vector3(0f, 4.0f, -5.6f);
             cameraRig.lookOffset = new Vector3(0f, 1.15f, 0f);
-            cameraRig.baseFieldOfView = 52f;
+            cameraRig.baseFieldOfView = 60f;
+            cameraRig.minDistance = 4.5f;
+            cameraRig.maxDistance = 11f;
             rig.transform.LookAt(player.position + Vector3.up * 1.15f);
             // Menu/garage showcase focus (private serialized fields on
             // CameraRig): orbit the courier+bike at spawn, where the slice
@@ -771,18 +776,9 @@ namespace DeliveryLife.EditorTools
             var camData = cam.GetUniversalAdditionalCameraData();
             if (camData != null) camData.renderPostProcessing = true;
 
-            // Minimap camera: heading-up, child of player, renders to MinimapRT.
-            var mini = Empty(player, "MinimapCamera", new Vector3(0f, 70f, 0f));
-            mini.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            var miniCam = mini.AddComponent<Camera>();
-            miniCam.orthographic = true;
-            miniCam.orthographicSize = 55f;
-            miniCam.nearClipPlane = 1f;
-            miniCam.farClipPlane = 160f;
-            miniCam.clearFlags = CameraClearFlags.SolidColor;
-            miniCam.backgroundColor = Palette.Hex("#58B368");
-            miniCam.targetTexture = minimapRT;
-            miniCam.cullingMask = ~(1 << 5); // everything except UI layer
+            // Minimap: static builder-drawn map texture (Optimize pass).
+            // The old heading-up minimap camera re-rendered the whole
+            // city into a 512x512 RT every frame — removed in v1.1.
 
             var sun = Empty(null, "Directional Light", new Vector3(0f, 40f, 0f));
             // Warm sun high in the south-west: gameplay/menu camera looks
@@ -808,8 +804,8 @@ namespace DeliveryLife.EditorTools
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
             RenderSettings.fogColor = Palette.Hex("#CDE8F5");
-            RenderSettings.fogStartDistance = 150f;
-            RenderSettings.fogEndDistance = 420f;
+            RenderSettings.fogStartDistance = 120f;
+            RenderSettings.fogEndDistance = 300f;
             var skyShader = Shader.Find("Skybox/Procedural");
             if (skyShader != null)
             {
@@ -1082,6 +1078,12 @@ namespace DeliveryLife.EditorTools
 
             s.traffic.npcCarPrefab = Prefabs["NpcCarRed"].GetComponent<NpcCar>();
             s.traffic.pedestrianPrefab = Prefabs["Pedestrian"].GetComponent<Pedestrian>();
+            s.traffic.pedestrianVariants = new List<Pedestrian>
+            {
+                Prefabs["PedestrianFemale"].GetComponent<Pedestrian>(),
+                Prefabs["PedestrianMaleC"].GetComponent<Pedestrian>(),
+                Prefabs["PedestrianWorker"].GetComponent<Pedestrian>(),
+            };
             s.traffic.spawnNodes = new List<LaneNode>(spawnLaneNodes);
             s.traffic.sidewalkRoutes = new List<Transform>(sidewalkRouteParents);
             s.traffic.player = player.transform;

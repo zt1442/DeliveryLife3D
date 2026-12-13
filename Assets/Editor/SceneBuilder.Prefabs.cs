@@ -707,6 +707,8 @@ namespace DeliveryLife.EditorTools
             }
             TubeGeo(post.transform, "PickupBagHandle", M("SoftWhite"),
                 name + "_pickhandle", handlePts, 0.035f, 0.035f, 8);
+            // Reconstruction v1.1: Food/Furniture/KayKit dressing.
+            AddRestaurantProps(l, pizza);
             return root;
         }
 
@@ -1425,17 +1427,9 @@ namespace DeliveryLife.EditorTools
             WireCourier(anim, courier.transform);
             SavePrefab(courier, "Courier");
 
-            var ped = Person("Pedestrian", "Coral", "DarkGray", "SkinDark", "HairBlack", false);
-            var p = ped.AddComponent<Pedestrian>();
-            p.body = ped.transform.Find("Body");
-            p.armL = FindDeep(ped.transform, "ArmL");
-            p.armR = FindDeep(ped.transform, "ArmR");
-            p.legL = FindDeep(ped.transform, "LegL");
-            p.legR = FindDeep(ped.transform, "LegR");
-            var cap = ped.AddComponent<CapsuleCollider>();
-            cap.center = new Vector3(0f, 0.95f, 0f); cap.radius = 0.35f; cap.height = 1.9f;
-            cap.isTrigger = true;
-            SavePrefab(ped, "Pedestrian");
+            // Reconstruction v1.1: Kenney Mini animated pedestrians
+            // (4 variants) replace the segmented authored pedestrian.
+            BuildPedestrianPrefabs();
         }
 
         public static void WireCourier(CourierAnimator anim, Transform root)
@@ -1660,6 +1654,45 @@ namespace DeliveryLife.EditorTools
                     new Vector3(0.18f, 0.07f, 0.5f), 0.03f, new Vector3(38f, 0f, 0f));
                 Geo(r, "MotorHub", MeshFactory.TaperedY(name + "_motor", 0.11f, 0.11f, 0.14f, 16),
                     M("DarkGray"), new Vector3(-0.07f, 0.34f, -0.72f), new Vector3(0f, 0f, -90f));
+            }
+            // Reconstruction v1.1 detail: front delivery basket
+            // (merged slats), frame water bottle, spoke reflectors.
+            var basket = new MergeSet();
+            for (int i = 0; i < 5; i++)
+            {
+                float bx = -0.16f + i * 0.08f;
+                basket.AddBox("WoodDark", new Vector3(bx, 0.86f, 0.86f),
+                    new Vector3(0.035f, 0.3f, 0.03f), 0.01f);
+                basket.AddBox("WoodDark", new Vector3(bx, 0.86f, 0.58f),
+                    new Vector3(0.035f, 0.3f, 0.03f), 0.01f);
+            }
+            for (int i = 0; i < 3; i++)
+            {
+                float by = 0.74f + i * 0.12f;
+                basket.AddBox("Wood", new Vector3(0f, by, 0.86f),
+                    new Vector3(0.4f, 0.045f, 0.03f), 0.01f);
+                basket.AddBox("Wood", new Vector3(0f, by, 0.58f),
+                    new Vector3(0.4f, 0.045f, 0.03f), 0.01f);
+                basket.AddBox("Wood", new Vector3(-0.19f, by, 0.72f),
+                    new Vector3(0.03f, 0.045f, 0.3f), 0.01f);
+                basket.AddBox("Wood", new Vector3(0.19f, by, 0.72f),
+                    new Vector3(0.03f, 0.045f, 0.3f), 0.01f);
+            }
+            basket.AddBox("WoodDark", new Vector3(0f, 0.7f, 0.72f),
+                new Vector3(0.4f, 0.04f, 0.3f), 0.01f);
+            basket.Build(r, name + "_basket", false);
+            Geo(r, "Bottle", MeshFactory.TaperedY(name + "_bottle", 0.04f, 0.045f, 0.24f, 12),
+                M("Teal"), new Vector3(0f, 0.62f, -0.02f), new Vector3(18f, 0f, 0f));
+            RBox(r, "BottleCap", M("Gold"), new Vector3(0f, 0.75f, -0.06f),
+                new Vector3(0.05f, 0.04f, 0.05f), 0.015f);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                RBox(r, "SpokeReflectorF", M("LampAmber"),
+                    new Vector3(s * 0.07f, 0.52f, 0.72f),
+                    new Vector3(0.03f, 0.09f, 0.05f), 0.01f);
+                RBox(r, "SpokeReflectorR", M("LampRed"),
+                    new Vector3(s * 0.07f, 0.52f, -0.72f),
+                    new Vector3(0.03f, 0.09f, 0.05f), 0.01f);
             }
             // Kickstand.
             TubeGeo(r, "Kickstand", M("ChromeDark"), name + "_stand", new[]

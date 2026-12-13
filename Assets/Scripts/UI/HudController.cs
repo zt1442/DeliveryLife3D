@@ -84,10 +84,46 @@ namespace DeliveryLife
         {
             base.Awake();
             CacheControlHomes();
+            ApplyTouchControlsVisibility();
             HideToast(violationToast);
             HideToast(notificationToast);
             if (interactPrompt != null) interactPrompt.SetActive(false);
             if (offerBanner != null) offerBanner.SetActive(false);
+        }
+
+        /// <summary>
+        /// Desktop (keyboard/mouse) hides the touch joystick + pedals;
+        /// touch devices keep them. Editor keeps them visible so the
+        /// real-pointer Play mode test can drag the stick.
+        /// </summary>
+        private void ApplyTouchControlsVisibility()
+        {
+            if (touchControlsRoot == null) return;
+            bool showTouch = Application.isMobilePlatform
+                || Input.touchSupported
+                || Application.isEditor;
+            touchControlsRoot.SetActive(showTouch);
+        }
+
+        /// <summary>
+        /// Static-map minimap (reconstruction v1.1): the map is a
+        /// builder-authored 512px texture of the whole 190 m
+        /// neighbourhood; the RawImage uvRect follows the player with a
+        /// 110 m span, north-up. Replaces the per-frame minimap camera
+        /// that re-rendered the whole city into a 512x512 RT.
+        /// </summary>
+        public void RefreshStaticMinimap()
+        {
+            if (minimapImage == null || minimapImage.texture == null) return;
+            VehicleController resolved = ResolveVehicle();
+            if (resolved == null) return;
+            const float worldSize = 190f;
+            const float span = 110f;
+            Vector3 p = resolved.transform.position;
+            float u = (p.x + worldSize * 0.5f) / worldSize;
+            float v = (p.z + worldSize * 0.5f) / worldSize;
+            float s = span / worldSize;
+            minimapImage.uvRect = new Rect(u - s * 0.5f, v - s * 0.5f, s, s);
         }
 
         private void CacheControlHomes()
@@ -370,6 +406,7 @@ namespace DeliveryLife
         {
             if (!IsVisible) return;
             HookVfxEvents();
+            RefreshStaticMinimap();
             RefreshMinimapRoute();
 
             if (violationToast != null && violationToast.activeSelf &&
@@ -749,19 +786,15 @@ namespace DeliveryLife
             Rect rect = minimapImage.rectTransform.rect;
             float scale = rect.width / 110f;
             Vector3 playerPos = resolved.transform.position;
-            float yaw = resolved.transform.eulerAngles.y * Mathf.Deg2Rad;
-            float cos = Mathf.Cos(-yaw), sin = Mathf.Sin(-yaw);
             int shown = 0;
             for (int i = 0; i < count; i += 2)
             {
+                // North-up static map: world +X = map right, +Z = up.
                 Vector2 offset = _routeBuffer[i] -
                     new Vector2(playerPos.x, playerPos.z);
                 if (offset.magnitude > 54f) continue;
-                Vector2 rotated = new Vector2(
-                    offset.x * cos - offset.y * sin,
-                    offset.x * sin + offset.y * cos);
                 Image dot = RouteDot(shown++);
-                dot.rectTransform.anchoredPosition = rotated * scale;
+                dot.rectTransform.anchoredPosition = offset * scale;
                 dot.gameObject.SetActive(true);
             }
             for (int i = shown; i < _routeDots.Count; i++)

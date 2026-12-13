@@ -99,6 +99,13 @@ namespace DeliveryLife
         private AudioSource _musicA, _musicB, _tension, _ambience, _engine;
         private bool _musicOnA = true;
         private string _musicState = "menu";
+        // Browser autoplay policy: WebGL AudioContext starts suspended
+        // until a user gesture. Music is deferred until first pointer/
+        // key interaction, then the pending state starts (Unity also
+        // resumes the context on gesture; this avoids silent-playing
+        // sources and a volume pop).
+        private bool _audioUnlocked;
+        private string _pendingMusicState;
         private float _musicTargetVolume = 0.55f;
         private float _urgency;
         private float _urgencyOverride = -1f;
@@ -296,6 +303,12 @@ namespace DeliveryLife
             if (normalized != "menu" && normalized != "explore"
                 && normalized != "delivery" && normalized != "garage")
                 normalized = "menu";
+            if (!_audioUnlocked && Application.platform == RuntimePlatform.WebGLPlayer)
+            {
+                _pendingMusicState = normalized;
+                _musicState = normalized;
+                return;
+            }
             if (normalized == _musicState && _musicA != null && _musicA.clip != null
                 && (_musicA.isPlaying || _musicB.isPlaying))
                 return;
@@ -369,6 +382,20 @@ namespace DeliveryLife
         {
             if (!_initialized) return;
             float dt = Time.unscaledDeltaTime;
+
+            if (!_audioUnlocked
+                && (Input.GetMouseButtonDown(0) || Input.touchCount > 0
+                    || Input.anyKeyDown))
+            {
+                _audioUnlocked = true;
+                if (!string.IsNullOrEmpty(_pendingMusicState))
+                {
+                    string pending = _pendingMusicState;
+                    _pendingMusicState = null;
+                    _musicState = "";
+                    SetMusicState(pending);
+                }
+            }
 
             AudioSource active = _musicOnA ? _musicA : _musicB;
             AudioSource fading = _musicOnA ? _musicB : _musicA;
