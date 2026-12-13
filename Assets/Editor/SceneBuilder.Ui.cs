@@ -1366,10 +1366,13 @@ namespace DeliveryLife.EditorTools
                     new Vector2(190f + i * 300f, 72f), new Vector2(280f, 64f));
                 UnityEventTools.AddPersistentListener(b.onClick, utility[i].handler);
             }
-            panel.versionText = MakeText(safe, "VersionText", "v1.0", 24,
-                new Color(1f, 1f, 1f, 0.75f), true, TextAnchor.MiddleRight);
+            // Bottom-right of the main menu; MainMenuScreen.Refresh sets
+            // "v" + Application.version so Harry can confirm which APK
+            // he installed (added after the 1.0.0 joystick confusion).
+            panel.versionText = MakeText(safe, "VersionText", "v1.0.1", 30,
+                new Color(1f, 1f, 1f, 0.95f), true, TextAnchor.MiddleRight);
             Place(panel.versionText.rectTransform, new Vector2(1f, 0f),
-                new Vector2(-110f, 40f), new Vector2(200f, 36f));
+                new Vector2(-120f, 44f), new Vector2(220f, 44f));
             return panel;
         }
 

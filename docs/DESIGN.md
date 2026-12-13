@@ -93,3 +93,26 @@ renderer bounds. (2) LOD silhouette thresholds 0.30/0.06 -> 0.12/0.04
 playground slide moved clear of park trees. (4) Credits screen text
 kept within its layout rows (long body overlapped/obscured).
 UNVERIFIED: on-device joystick feel, touch, FPS/thermal, install/play.
+
+## v1.0.1 bicycle-cannot-move fix (2026-12-13)
+
+Harry reported twice on device: joystick moves, bicycle stays.
+Reproduced in Play mode through the real pointer path
+(RealDragPlayModeTest: GraphicRaycaster + ExecuteEvents drag):
+input chain was perfect (joystick Value 1.0, throttle 1.0) but
+rigidbody velocity was zeroed every physics step, speed stuck at
+exactly 0.08 m/s. Root cause: default ground friction (mu 0.6)
+cancels up to mu*g*dt ~= 0.118 m/s tangential velocity per step,
+more than the bicycle drive adds (accel 4 * dt 0.02 = 0.08 m/s),
+so the bicycle could never start moving. The edit-mode harness
+simulated FixedUpdate math without the physics solver, so it
+passed. Fix: frictionless PhysicsMaterial (frictionCombine
+Minimum) on the player capsule, authored in SceneBuilder and
+re-asserted in VehicleController.Awake/Start.
+Verified: real-drag Play mode test ALL PASS (stick alone 21.1 m
+at 7.0 m/s, Gas alone 16.8 m, stick survives Gas release),
+SceneValidator 61/61, QAHarness 72/72. Version 1.0.1 /
+versionCode 2, shown bottom-right on the main menu. WebGL and
+Android APK rebuilt (offline Gradle + local-maven; fwd_proxy on
+127.0.0.1:18080 + JAVA_TOOL_OPTIONS proxy/truststore required
+for sdkmanager). UNVERIFIED: on-device install/play/feel.

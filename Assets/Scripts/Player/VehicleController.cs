@@ -88,12 +88,48 @@ namespace DeliveryLife
                 rb.interpolation = RigidbodyInterpolation.Interpolate;
                 rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
             }
+            EnsureFrictionlessCapsule();
             _paintBlock = new MaterialPropertyBlock();
             _hoverTargetY = droneHoverHeight;
         }
 
+        private static PhysicsMaterial _frictionless;
+
+        /// <summary>
+        /// The arcade controller sets rigidbody velocity directly and
+        /// models grip/braking itself, so ground friction must not fight
+        /// it. With the default material (dynamic friction 0.6) the
+        /// contact solver cancels up to mu*g*dt ~= 0.118 m/s of
+        /// tangential velocity per physics step, while the bicycle's
+        /// drive adds only acceleration*dt = 4*0.02 = 0.08 m/s per step:
+        /// friction wins every step and the bicycle can never start
+        /// moving (Harry's on-device report, reproduced in Play mode
+        /// 2026-12-13: throttle 1.0, velocity zeroed each step, speed
+        /// stuck at exactly 0.08 m/s). A frictionless capsule material
+        /// (frictionCombine Minimum, so it wins against any ground
+        /// material) is the standard fix for velocity-driven controllers.
+        /// </summary>
+        private void EnsureFrictionlessCapsule()
+        {
+            CapsuleCollider cap = GetComponent<CapsuleCollider>();
+            if (cap == null) return;
+            if (_frictionless == null)
+            {
+                _frictionless = new PhysicsMaterial("PlayerFrictionless")
+                {
+                    dynamicFriction = 0f,
+                    staticFriction = 0f,
+                    bounciness = 0f,
+                    frictionCombine = PhysicsMaterialCombine.Minimum,
+                    bounceCombine = PhysicsMaterialCombine.Minimum,
+                };
+            }
+            cap.sharedMaterial = _frictionless;
+        }
+
         private void Start()
         {
+            EnsureFrictionlessCapsule();
             // Bootstrap normally selects the saved vehicle first; this covers a
             // scene run without bootstrap (harness / isolated testing).
             if (!_initialized)

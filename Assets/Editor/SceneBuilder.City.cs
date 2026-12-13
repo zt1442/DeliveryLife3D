@@ -669,6 +669,19 @@ namespace DeliveryLife.EditorTools
             cap.center = new Vector3(0f, 0.9f, 0f);
             cap.radius = 0.45f;
             cap.height = 1.8f;
+            // Frictionless: the arcade VehicleController sets velocity
+            // directly; default ground friction (mu 0.6) cancels more
+            // tangential velocity per physics step (0.118 m/s) than the
+            // bicycle drive adds (0.08 m/s), so it could never move.
+            // VehicleController.Awake re-asserts this at runtime.
+            cap.sharedMaterial = new PhysicsMaterial("PlayerFrictionless")
+            {
+                dynamicFriction = 0f,
+                staticFriction = 0f,
+                bounciness = 0f,
+                frictionCombine = PhysicsMaterialCombine.Minimum,
+                bounceCombine = PhysicsMaterialCombine.Minimum,
+            };
 
             var visualRoot = Empty(player.transform, "VisualRoot", Vector3.zero);
             string[] types = { "Bicycle", "EBike", "Scooter", "Motorcycle", "Car", "Van", "Drone" };

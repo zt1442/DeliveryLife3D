@@ -255,8 +255,9 @@ namespace DeliveryLife.EditorTools
             }
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.gigglegalaxy.deliverylife3d");
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Standalone, "com.gigglegalaxy.deliverylife3d");
-            PlayerSettings.bundleVersion = "1.0.0";
-            PlayerSettings.Android.bundleVersionCode = 1;
+            // 1.0.1: frictionless-capsule fix (bicycle could not move).
+            PlayerSettings.bundleVersion = "1.0.1";
+            PlayerSettings.Android.bundleVersionCode = 2;
             try { PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Brotli; }
             catch (Exception e) { Debug.LogWarning("[SceneBuilder] WebGL compression: " + e.Message); }
 

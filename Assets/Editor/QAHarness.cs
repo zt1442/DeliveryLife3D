@@ -358,6 +358,28 @@ namespace DeliveryLife.EditorTools
             bike.brakeForce = 10f; bike.turnSpeed = 90f;
             vehicle.vehicles = new List<VehicleConfig> { bike };
             vehicle.SetVehicle(VehicleType.Bicycle);
+
+            // Regression (2026-12-13, Harry on device twice): default
+            // ground friction cancelled more tangential velocity per
+            // physics step (mu*g*dt ~= 0.118 m/s) than the bicycle
+            // drive adds (accel*dt = 0.08 m/s), so the bicycle could
+            // never start moving despite full throttle. The capsule
+            // must carry a frictionless material. NOTE: this edit-mode
+            // sim cannot see solver friction — the authoritative check
+            // is RealDragPlayModeTest (real raycast pointer drag in
+            // Play mode); keep both.
+            var ensure = typeof(VehicleController).GetMethod(
+                "EnsureFrictionlessCapsule",
+                BindingFlags.NonPublic | BindingFlags.Instance);
+            ensure.Invoke(vehicle, null);
+            var cap = vehicle.GetComponent<CapsuleCollider>();
+            Check(cap != null && cap.sharedMaterial != null
+                && cap.sharedMaterial.dynamicFriction == 0f
+                && cap.sharedMaterial.staticFriction == 0f
+                && cap.sharedMaterial.frictionCombine
+                    == PhysicsMaterialCombine.Minimum,
+                "player capsule is frictionless (ground friction cannot "
+                + "cancel the drive)");
             Check(vehicle.HasVehicle && vehicle.EffectiveMaxSpeed > 0f,
                 "vehicle config applied (maxSpeed " + vehicle.EffectiveMaxSpeed + ")");
 
