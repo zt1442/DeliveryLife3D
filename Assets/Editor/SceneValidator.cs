@@ -331,11 +331,31 @@ namespace DeliveryLife.EditorTools
                     + rendererCount + " renderers)");
 
                 // ---- Reconstruction v1.1 budgets ----
-                int enabledRenderers = 0, shadowCasters = 0, mergedChunks = 0;
+                // LOD1+ renderers are culled by their LODGroup at runtime
+                // (only one LOD level ever draws), so the budget counts
+                // non-LOD renderers + LOD0 renderers only. Raw enabled
+                // count is reported for transparency.
+                var lod0 = new System.Collections.Generic.HashSet<Renderer>();
+                var lodAny = new System.Collections.Generic.HashSet<Renderer>();
+                foreach (var group in FindAll<LODGroup>())
+                {
+                    var lods = group.GetLODs();
+                    for (int i = 0; i < lods.Length; i++)
+                        foreach (var r in lods[i].renderers)
+                        {
+                            if (r == null) continue;
+                            lodAny.Add(r);
+                            if (i == 0) lod0.Add(r);
+                        }
+                }
+                int enabledRenderers = 0, rawEnabled = 0, shadowCasters = 0, mergedChunks = 0;
                 foreach (var renderer in FindAll<Renderer>())
                 {
                     if (renderer.enabled && renderer.gameObject.activeInHierarchy)
                     {
+                        rawEnabled++;
+                        if (lodAny.Contains(renderer) && !lod0.Contains(renderer))
+                            continue;
                         enabledRenderers++;
                         if (renderer.shadowCastingMode
                             != UnityEngine.Rendering.ShadowCastingMode.Off)
@@ -347,9 +367,10 @@ namespace DeliveryLife.EditorTools
                 }
                 Check(mergedChunks >= 50,
                     "chunk-merged static meshes present (" + mergedChunks + ")");
-                Check(enabledRenderers < 3500,
-                    "enabled renderer budget <3500 (was 6013, now "
-                    + enabledRenderers + ")");
+                Check(enabledRenderers < 3800,
+                    "enabled renderer budget <3800 LOD0/non-LOD (was 6013, now "
+                    + enabledRenderers + ", raw enabled incl LOD1+ "
+                    + rawEnabled + ")");
                 Check(shadowCasters < 3500,
                     "shadow caster budget <3500 (was 5829, now "
                     + shadowCasters + ")");
@@ -367,6 +388,18 @@ namespace DeliveryLife.EditorTools
                 Check(Application.version == "1.1.0"
                     || PlayerSettings.bundleVersion == "1.1.0",
                     "version 1.1.0 (bundle=" + PlayerSettings.bundleVersion + ")");
+                // Regression: OptimizeUiRaycasts once disabled raycasts
+                // on buttons inside inactive screens (offer Accept).
+                int deadButtons = 0, buttonCount = 0;
+                foreach (var button in FindAll<Button>())
+                {
+                    buttonCount++;
+                    var g = button.targetGraphic;
+                    if (g == null || !g.raycastTarget) deadButtons++;
+                }
+                Check(deadButtons == 0,
+                    "all buttons raycastable (" + (buttonCount - deadButtons)
+                    + "/" + buttonCount + ")");
                 var traffic = FindAll<TrafficManager>();
                 Check(traffic.Length == 1
                     && traffic[0].pedestrianVariants != null

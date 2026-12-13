@@ -50,6 +50,7 @@ namespace DeliveryLife.EditorTools
         static bool screenshotTaken;
         static int cashBeforeOrder;
         static int routeVersionBeforePickup;
+        static float lastTapGameTime = -10f;
 
         static void Log(string s)
         {
@@ -332,14 +333,33 @@ namespace DeliveryLife.EditorTools
                         if (Elapsed > 40) { Check(false, "accept button found"); Finish(); }
                         return;
                     }
+                    // Banner toast animates in (0.3 s); a real player taps
+                    // once it is visible. Retry the real tap once a second
+                    // until the order is accepted (diagnose raycast chain
+                    // on first attempt).
+                    if (Elapsed > 40) { Check(false, "order accepted via real tap (timeout)"); Finish(); return; }
+                    if (Time.time - lastTapGameTime < 1.0f) return;
+                    lastTapGameTime = Time.time;
+                    var art = accept.transform as RectTransform;
+                    var corners = new Vector3[4];
+                    art.GetWorldCorners(corners);
+                    var aimg = accept.GetComponent<Image>();
+                    Log("accept button path=" + PathOf(accept.gameObject)
+                        + " interactable=" + accept.interactable
+                        + " groups=" + GroupChain(accept.transform)
+                        + " rect=" + art.rect + " anchoredPos=" + art.anchoredPosition
+                        + " worldPos=" + art.position
+                        + " corner0=" + corners[0] + " corner2=" + corners[2]
+                        + " imgRaycast=" + (aimg != null && aimg.raycastTarget)
+                        + " screen=" + Screen.width + "x" + Screen.height
+                        + " centerPx=" + CenterPx(art));
                     TapAt(CenterPx(accept.transform as RectTransform), "Accept offer");
-                    Next(11);
                     return;
                 case 11: // accepted + GPS road route, then go to pickup
                     if (GameElapsed < 1.0f) return;
                     var ord = GameBootstrap.Instance.orders;
                     Check(ord.HasActiveOrder && ord.Current != null
-                        && ord.Current.state == OrderState.Accepted,
+                        && ord.Current.state == OrderState.TravelingToPickup,
                         "order accepted via real tap (state="
                         + (ord.Current != null ? ord.Current.state.ToString() : "null") + ")");
                     Check(ord.Current != null && ord.Current.deadlineSeconds >= 60f,
@@ -363,13 +383,39 @@ namespace DeliveryLife.EditorTools
                     Button interact = FindNamedButton("InteractButton");
                     if (interact == null) { Check(false, "interact button found"); Finish(); return; }
                     TapAt(CenterPx(interact.transform as RectTransform), "Interact pickup");
+                    Next(17);
+                    return;
+                case 17: // Pickup confirmation screen -> tap Confirm
+                    if (GameElapsed < 1.0f) return;
+                    var pickup = UnityEngine.Object.FindFirstObjectByType<PickupScreen>();
+                    if (pickup == null || pickup.confirmButton == null
+                        || !pickup.gameObject.activeInHierarchy)
+                    {
+                        if (Elapsed > 20) { Check(false, "pickup screen shown"); Finish(); }
+                        return;
+                    }
+                    TapAt(CenterPx(pickup.confirmButton.transform as RectTransform),
+                        "Confirm pickup");
                     Next(13);
+                    return;
+                case 18: // Handover confirmation screen -> tap Confirm
+                    if (GameElapsed < 1.0f) return;
+                    var handover = UnityEngine.Object.FindFirstObjectByType<HandoverScreen>();
+                    if (handover == null || handover.confirmButton == null
+                        || !handover.gameObject.activeInHierarchy)
+                    {
+                        if (Elapsed > 20) { Check(false, "handover screen shown"); Finish(); }
+                        return;
+                    }
+                    TapAt(CenterPx(handover.confirmButton.transform as RectTransform),
+                        "Confirm handover");
+                    Next(16);
                     return;
                 case 13: // collected + rerouted, go to customer
                     if (GameElapsed < 1.0f) return;
                     var ord2 = GameBootstrap.Instance.orders;
                     Check(ord2.Current != null
-                        && ord2.Current.state == OrderState.Collected,
+                        && ord2.Current.state == OrderState.TravelingToCustomer,
                         "order collected via real tap (state="
                         + (ord2.Current != null ? ord2.Current.state.ToString() : "null") + ")");
                     var gps2 = GameBootstrap.Instance.gps;
@@ -390,7 +436,7 @@ namespace DeliveryLife.EditorTools
                     Button interact2 = FindNamedButton("InteractButton");
                     if (interact2 == null) { Check(false, "interact button found (handover)"); Finish(); return; }
                     TapAt(CenterPx(interact2.transform as RectTransform), "Interact handover");
-                    Next(16);
+                    Next(18);
                     return;
                 case 16: // result screen + reward
                     if (GameElapsed < 1.5f) return;
@@ -671,6 +717,21 @@ namespace DeliveryLife.EditorTools
             Transform t = go.transform.parent;
             while (t != null) { p = t.name + "/" + p; t = t.parent; }
             return p;
+        }
+
+        static string GroupChain(Transform t)
+        {
+            string s = "";
+            while (t != null)
+            {
+                var g = t.GetComponent<CanvasGroup>();
+                if (g != null)
+                    s += t.name + "[alpha=" + g.alpha.ToString("F2")
+                        + " interact=" + g.interactable
+                        + " blocks=" + g.blocksRaycasts + "] ";
+                t = t.parent;
+            }
+            return s;
         }
 
         static void Finish()

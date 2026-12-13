@@ -42,6 +42,7 @@ namespace DeliveryLife.EditorTools
             int castersBefore = CountShadowCasters();
             ApplyShadowBudget(city);
             int merged = MergeStaticChunks(city);
+            merged += MergeLodGroups(city);
             BuildStaticMinimap();
             RemoveMinimapCamera();
             OptimizeUiRaycasts();
@@ -203,6 +204,117 @@ namespace DeliveryLife.EditorTools
             return merged;
         }
 
+        // ------------------------------------------------ LOD merging
+        /// <summary>
+        /// Buildings/trees keep LOD switching, but each LOD level was
+        /// authored from many small part renderers (LOD0 alone was the
+        /// largest remaining renderer count). Merge each level's parts
+        /// by material + shadow mode into one mesh per group, in
+        /// LODGroup local space; originals disabled, colliders/scripts
+        /// untouched. Same exclusions as chunk merging.
+        /// </summary>
+        static int MergeLodGroups(Transform city)
+        {
+            int merged = 0, meshes = 0, index = 0;
+            foreach (var lodGroup in city.GetComponentsInChildren<LODGroup>(true))
+            {
+                var lods = lodGroup.GetLODs();
+                bool changed = false;
+                for (int level = 0; level < lods.Length; level++)
+                {
+                    var groups = new Dictionary<string, MergeGroup>();
+                    var keep = new List<Renderer>();
+                    foreach (var r in lods[level].renderers)
+                    {
+                        if (r == null) continue;
+                        var mr = r as MeshRenderer;
+                        var filter = r.GetComponent<MeshFilter>();
+                        string n = r.gameObject.name;
+                        bool mergeable = mr != null && r.enabled
+                            && r.gameObject.activeInHierarchy
+                            && filter != null && filter.sharedMesh != null
+                            && filter.sharedMesh.isReadable
+                            && r.sharedMaterials.Length == 1
+                            && r.sharedMaterial != null
+                            && r.sharedMaterial.renderQueue < 3000
+                            && r.GetComponentInParent<TrafficLightController>() == null
+                            && r.GetComponentInParent<AmbientLife>() == null
+                            && !n.StartsWith("Lamp", StringComparison.Ordinal)
+                            && !n.StartsWith("Cloud", StringComparison.Ordinal)
+                            && !n.StartsWith("Bird", StringComparison.Ordinal)
+                            && n != "Beam" && n != "Ring" && n != "Orb"
+                            && r.transform.localToWorldMatrix.determinant >= 0f;
+                        if (!mergeable) { keep.Add(r); continue; }
+                        string key = r.sharedMaterial.GetInstanceID()
+                            + "_" + (int)r.shadowCastingMode
+                            + "_" + (r.receiveShadows ? 1 : 0);
+                        MergeGroup group;
+                        if (!groups.TryGetValue(key, out group))
+                        {
+                            group = new MergeGroup
+                            {
+                                material = r.sharedMaterial,
+                                cast = r.shadowCastingMode,
+                                receive = r.receiveShadows,
+                            };
+                            groups[key] = group;
+                        }
+                        group.parts.Add(new CombineInstance
+                        {
+                            mesh = filter.sharedMesh,
+                            subMeshIndex = 0,
+                            transform = lodGroup.transform.worldToLocalMatrix
+                                * r.transform.localToWorldMatrix,
+                        });
+                        group.sources.Add(mr);
+                        group.vertexCount += filter.sharedMesh.vertexCount;
+                    }
+                    foreach (var pair in groups)
+                    {
+                        MergeGroup group = pair.Value;
+                        if (group.parts.Count < 2)
+                        {
+                            keep.Add(group.sources[0]);
+                            continue;
+                        }
+                        var combined = new Mesh
+                        {
+                            indexFormat = group.vertexCount > 65000
+                                ? IndexFormat.UInt32 : IndexFormat.UInt16,
+                        };
+                        combined.CombineMeshes(group.parts.ToArray(), true, true, false);
+                        combined.RecalculateBounds();
+                        string safeMat = group.material.name.Replace('/', '_')
+                            .Replace(' ', '_');
+                        string assetName = "LodMerge_" + index + "_L" + level
+                            + "_" + safeMat;
+                        combined.name = assetName;
+                        AssetDatabase.CreateAsset(combined,
+                            MeshFactory.MeshDir + "/" + assetName + ".asset");
+                        var go = Empty(lodGroup.transform, assetName);
+                        var mf = go.AddComponent<MeshFilter>();
+                        mf.sharedMesh = combined;
+                        var mr2 = go.AddComponent<MeshRenderer>();
+                        mr2.sharedMaterial = group.material;
+                        mr2.shadowCastingMode = group.cast;
+                        mr2.receiveShadows = group.receive;
+                        SetStatic(go, false);
+                        foreach (var source in group.sources) source.enabled = false;
+                        keep.Add(mr2);
+                        merged += group.sources.Count;
+                        meshes++;
+                        index++;
+                        changed = true;
+                    }
+                    lods[level].renderers = keep.ToArray();
+                }
+                if (changed) lodGroup.SetLODs(lods);
+            }
+            Debug.Log("[SceneBuilder] lod merge: meshes=" + meshes
+                + " merged=" + merged);
+            return merged;
+        }
+
         // ------------------------------------------------ static minimap
         /// <summary>
         /// Draws the neighbourhood map (grass, blocks, avenues,
@@ -338,14 +450,19 @@ namespace DeliveryLife.EditorTools
             {
                 if (!graphic.raycastTarget) continue;
                 // Keep raycasts only where a control needs them.
+                // includeInactive=true is critical: most screens and the
+                // offer banner are inactive at build time, and
+                // GetComponentInParent without it returns null inside
+                // inactive hierarchies — which silently disabled the
+                // Accept button's raycast (found by RealDrag test).
                 bool interactive =
-                    graphic.GetComponentInParent<Button>() != null
-                    || graphic.GetComponentInParent<Slider>() != null
-                    || graphic.GetComponentInParent<Toggle>() != null
-                    || graphic.GetComponentInParent<InputField>() != null
-                    || graphic.GetComponentInParent<ScrollRect>() != null
-                    || graphic.GetComponentInParent<VirtualJoystick>() != null
-                    || graphic.GetComponentInParent<TouchButton>() != null
+                    graphic.GetComponentInParent<Button>(true) != null
+                    || graphic.GetComponentInParent<Slider>(true) != null
+                    || graphic.GetComponentInParent<Toggle>(true) != null
+                    || graphic.GetComponentInParent<InputField>(true) != null
+                    || graphic.GetComponentInParent<ScrollRect>(true) != null
+                    || graphic.GetComponentInParent<VirtualJoystick>(true) != null
+                    || graphic.GetComponentInParent<TouchButton>(true) != null
                     || graphic.gameObject.name.StartsWith("Screen_",
                         StringComparison.Ordinal);
                 if (!interactive)

@@ -1,6 +1,6 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
---- !u!1 &9204866099859168689
+--- !u!1 &7994139444967143316
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -8,8 +8,8 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 3229339973049331893}
-  - component: {fileID: 947807083943232517}
+  - component: {fileID: 7904418704523655771}
+  - component: {fileID: 5050549361072828515}
   m_Layer: 0
   m_Name: RoadBarrier
   m_TagString: Untagged
@@ -17,29 +17,29 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 86
   m_IsActive: 1
---- !u!4 &3229339973049331893
+--- !u!4 &7904418704523655771
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 9204866099859168689}
+  m_GameObject: {fileID: 7994139444967143316}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
-  - {fileID: 2901717146359436068}
+  - {fileID: 3300568555778269536}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!65 &947807083943232517
+--- !u!65 &5050549361072828515
 BoxCollider:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 9204866099859168689}
+  m_GameObject: {fileID: 7994139444967143316}
   m_Material: {fileID: 0}
   m_IncludeLayers:
     serializedVersion: 2
@@ -54,13 +54,13 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 1.0423077, y: 1, z: 1.7307693}
   m_Center: {x: 0, y: 0.5, z: 0}
---- !u!1001 &7871813381709346878
+--- !u!1001 &7545584722821597818
 PrefabInstance:
   m_ObjectHideFlags: 0
   serializedVersion: 2
   m_Modification:
     serializedVersion: 3
-    m_TransformParent: {fileID: 3229339973049331893}
+    m_TransformParent: {fileID: 7904418704523655771}
     m_Modifications:
     - target: {fileID: -4216859302048453862, guid: 19133171031bb47c9a3dd4e8afb123ef, type: 3}
       propertyPath: m_LocalScale.x
@@ -131,8 +131,8 @@ PrefabInstance:
     m_AddedGameObjects: []
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: 19133171031bb47c9a3dd4e8afb123ef, type: 3}
---- !u!4 &2901717146359436068 stripped
+--- !u!4 &3300568555778269536 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -4216859302048453862, guid: 19133171031bb47c9a3dd4e8afb123ef, type: 3}
-  m_PrefabInstance: {fileID: 7871813381709346878}
+  m_PrefabInstance: {fileID: 7545584722821597818}
   m_PrefabAsset: {fileID: 0}

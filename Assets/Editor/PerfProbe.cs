@@ -33,6 +33,7 @@ namespace DeliveryLife.EditorTools
         static float lastRealtime;
         static string label = "probe";
         static bool gasPressed;
+        static int lastPlayerFrame = -1;
 
         static PerfProbe()
         {
@@ -74,6 +75,7 @@ namespace DeliveryLife.EditorTools
                     return;
                 Screen.SetResolution(640, 480, false);
                 GameBootstrap.Instance.StartGameplay();
+                Profiler.enabled = true;
                 drawCalls = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Draw Calls Count");
                 batches = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Batches Count");
                 setPass = ProfilerRecorder.StartNew(ProfilerCategory.Render, "SetPass Calls Count");
@@ -90,6 +92,10 @@ namespace DeliveryLife.EditorTools
                 return;
             }
 
+            // EditorApplication.update can tick far faster than rendered
+            // frames in batchmode; count real player frames only.
+            if (Time.frameCount == lastPlayerFrame) return;
+            lastPlayerFrame = Time.frameCount;
             frame++;
             float now = Time.realtimeSinceStartup;
             if (frame > 10) frameMs.Add((now - lastRealtime) * 1000f);
@@ -99,6 +105,12 @@ namespace DeliveryLife.EditorTools
             if (frame % 20 == 0)
             {
                 lines.Add("frame " + frame
+                    + " unityStatsDrawCalls=" + UnityStats.drawCalls
+                    + " unityStatsBatches=" + UnityStats.batches
+                    + " unityStatsSetPass=" + UnityStats.setPassCalls
+                    + " unityStatsTris=" + UnityStats.triangles
+                    + " unityStatsVerts=" + UnityStats.vertices
+                    + " unityStatsShadowCasters=" + UnityStats.shadowCasters
                     + " drawCalls=" + drawCalls.LastValue
                     + " setPass=" + setPass.LastValue
                     + " batches=" + batches.LastValue
@@ -129,6 +141,7 @@ namespace DeliveryLife.EditorTools
                     + " batches(last)=" + batches.LastValue
                     + " tris(last)=" + tris.LastValue
                     + " gcAlloc(last)=" + gcAlloc.LastValue);
+                CountVisible();
                 Finish(0);
             }
         }
@@ -155,6 +168,52 @@ namespace DeliveryLife.EditorTools
                 + " shadowCastersEnabled=" + casters + " lodGroups=" + lodGroups
                 + " cameras=" + cameras
                 + " quality=" + QualitySettings.names[QualitySettings.GetQualityLevel()]);
+        }
+
+        // Batchmode Game view does not render, so ProfilerRecorder/
+        // UnityStats render counters stay 0. Measured alternative:
+        // frustum-test every enabled renderer against the gameplay
+        // camera at sample time and sum mesh triangles (LOD0/non-LOD
+        // only; LOD1+ never draws together with LOD0). This is an
+        // upper bound on visible draw calls before SRP batching.
+        static void CountVisible()
+        {
+            var cam = Camera.main;
+            if (cam == null) { lines.Add("visible: no main camera"); return; }
+            var planes = GeometryUtility.CalculateFrustumPlanes(cam);
+            var lod0 = new HashSet<Renderer>();
+            var lodAny = new HashSet<Renderer>();
+            foreach (var g in UnityEngine.Object.FindObjectsByType<LODGroup>(
+                         FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                var lods = g.GetLODs();
+                for (int i = 0; i < lods.Length; i++)
+                    foreach (var r in lods[i].renderers)
+                    {
+                        if (r == null) continue;
+                        lodAny.Add(r);
+                        if (i == 0) lod0.Add(r);
+                    }
+            }
+            int visible = 0;
+            long tris = 0;
+            foreach (var r in UnityEngine.Object.FindObjectsByType<Renderer>(
+                         FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (!r.enabled || !r.gameObject.activeInHierarchy) continue;
+                if (lodAny.Contains(r) && !lod0.Contains(r)) continue;
+                if (!GeometryUtility.TestPlanesAABB(planes, r.bounds)) continue;
+                visible++;
+                var mf = r.GetComponent<MeshFilter>();
+                if (mf != null && mf.sharedMesh != null)
+                    tris += (long)mf.sharedMesh.GetIndexCount(0) / 3;
+                var smr = r as SkinnedMeshRenderer;
+                if (smr != null && smr.sharedMesh != null)
+                    tris += (long)smr.sharedMesh.GetIndexCount(0) / 3;
+            }
+            lines.Add("visibleFrustumRenderers=" + visible
+                + " visibleTrianglesLOD0=" + tris
+                + " cameraPos=" + cam.transform.position);
         }
 
         static bool PressGas()
