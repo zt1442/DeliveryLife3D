@@ -73,3 +73,78 @@ authored in `Assets/Editor/SceneBuilder.Environment.cs`.
 
 Attribution line for an in-game credits screen (optional under CC0):
 "Environment models: Kenney (kenney.nl), CC0."
+
+---
+
+# Asset register — Reconstruction Phase 2 staging (2026-12-13)
+
+Downloaded and staged under `Assets/ThirdParty/` for evaluation.
+**Not yet integrated into any scene/prefab. Modifications: none** for every
+entry below (files copied byte-for-byte from the official downloads;
+NunitoSans filename URL-decoded only). License file kept beside each pack.
+Full attempts log (incl. failures): docs/AUDIT_BASELINE.md §10.
+
+## Google Fonts — Poppins
+- Author: The Poppins Project Authors (Indian Type Foundry)
+- Source: https://github.com/google/fonts/tree/main/ofl/poppins
+- License: SIL Open Font License 1.1 (`OFL.txt` beside fonts; attribution
+  not required, font may not be sold by itself)
+- Files: `Assets/ThirdParty/GoogleFonts/Poppins/Poppins-Regular.ttf`,
+  `Poppins-SemiBold.ttf`, `Poppins-Bold.ttf`, `Poppins-ExtraBold.ttf`
+
+## Google Fonts — Nunito Sans (variable)
+- Author: The Nunito Sans Project Authors
+- Source: https://github.com/google/fonts/tree/main/ofl/nunitosans
+- License: SIL Open Font License 1.1 (`OFL.txt` beside font)
+- Files: `Assets/ThirdParty/GoogleFonts/NunitoSans/NunitoSans[YTLC,opsz,wdth,wght].ttf`
+
+## Kenney — Mini Characters 2.0
+- Author: Kenney (www.kenney.nl)
+- Source: https://kenney.nl/assets/mini-characters (official download flow)
+- License: CC0 1.0 — http://creativecommons.org/publicdomain/zero/1.0/
+  (`License.txt` in folder; attribution not required)
+- Files: `Assets/ThirdParty/Kenney/MiniCharacters/character-male-a.fbx`,
+  `character-male-c.fbx`, `character-female-a.fbx`, `character-worker.fbx`,
+  `Textures/colormap.png` (subset of pack; rest not copied)
+
+## Kenney — Food Kit
+- Author: Kenney (www.kenney.nl)
+- Source: https://kenney.nl/assets/food-kit (official download flow)
+- License: CC0 1.0 (`License.txt` in folder)
+- Files: `Assets/ThirdParty/Kenney/FoodKit/` pizza.fbx, pizza-box.fbx,
+  burger.fbx, burger-cheese.fbx, hot-dog.fbx, fries.fbx, soda.fbx,
+  cup-coffee.fbx, bag.fbx, `Textures/colormap.png` (subset)
+
+## Kenney — Furniture Kit 2.0
+- Author: Kenney (www.kenney.nl)
+- Source: https://kenney.nl/assets/furniture-kit (official download flow)
+- License: CC0 1.0 (`License.txt` in folder; pack has no colormap texture)
+- Files: `Assets/ThirdParty/Kenney/FurnitureKit/` chair.fbx,
+  chairRounded.fbx, table.fbx, tableRound.fbx, kitchenBar.fbx,
+  pottedPlant.fbx (subset)
+
+## KayKit — City Builder Bits 1.0
+- Author: Kay Lousberg (www.kaylousberg.com)
+- Source: https://github.com/KayKit-Game-Assets/KayKit-City-Builder-Bits-1.0
+  (also https://kaylousberg.itch.io/city-builder-bits)
+- License: CC0 1.0 (`LICENSE.txt` in folder; attribution not required)
+- Files: `Assets/ThirdParty/KayKit/CityBuilderBits/` building_A/B/C_withoutBase
+  (.obj+.mtl), trafficlight_A, streetlight, bench, bush, dumpster,
+  firehydrant (.obj+.mtl each), citybits_texture.png (subset, OBJ format)
+
+## Quaternius — Ultimate Animated Character Pack
+- Author: Quaternius (quaternius.com)
+- Source: https://quaternius.com/packs/ultimatedanimatedcharacter.html
+  (download via the public Google Drive folder linked from that page)
+- License: CC0 1.0 (`License.txt` in folder; attribution not required)
+- Files: `Assets/ThirdParty/Quaternius/UltimateAnimatedCharacter/`
+  Casual_Male.fbx, Casual_Female.fbx, Worker_Male.fbx (subset of 52)
+
+## Checked but nothing downloaded (2026-12-13)
+- Poly Pizza bicycles: CC-BY 3.0, GLB-only — not downloaded.
+- Poly Haven / ambientCG (CC0): PBR style mismatch — not downloaded.
+- OpenGameArt: mixed per-asset licenses — not downloaded.
+- Freesound: API 401, needs account/token — unavailable.
+- Sonniss: 403 to curl, multi-GB bundle — not pursued.
+- Mixamo / Unity Asset Store: require accounts — unavailable.
+- Kenney Character Assets (itch.io): paid bundle — not purchased.
